@@ -12,6 +12,15 @@
       "versions": [
         {
           "version": "12.42.1",
+          "buildVersion": "7",
+          "date": "2026-11-30T19:15:30Z",
+          "downloadURL": "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r7/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build7.ipa",
+          "size": 281724450,
+          "minOSVersion": "15.0",
+          "localizedDescription": "新增「打开视频时默认静音」开关，位于 NeoFreeBird 媒体设置。"
+        },
+        {
+          "version": "12.42.1",
           "buildVersion": "6",
           "date": "2026-11-23T23:12:07Z",
           "downloadURL": "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r6/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build6.ipa",
