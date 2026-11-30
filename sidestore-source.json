@@ -12,6 +12,15 @@
       "versions": [
         {
           "version": "12.42.1",
+          "buildVersion": "8",
+          "date": "2026-11-30T19:40:00Z",
+          "downloadURL": "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r8/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build8.ipa",
+          "size": 281726788,
+          "minOSVersion": "15.0",
+          "localizedDescription": "全屏视频默认逐条静音，按音量＋或点扬声器开启当前视频的声音。"
+        },
+        {
+          "version": "12.42.1",
           "buildVersion": "7",
           "date": "2026-11-30T19:15:30Z",
           "downloadURL": "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r7/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build7.ipa",
