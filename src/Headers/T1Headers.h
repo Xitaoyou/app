@@ -206,10 +206,14 @@
 @property (retain, nonatomic) UIPanGestureRecognizer* dismissGesture;
 @property (readonly, nonatomic) id initialBroadcast;
 @property (readonly, nonatomic) NSString* initialBroadcastID;
-- (BOOL)_isInitialStatusCurrentlyDocked;
 @end
 
 @interface T1ImmersiveViewController : UIViewController
+- (UIView*)getCurrentCardView;
+- (id)getCurrentCardBroadcast;
+- (NSInteger)currentMediaIndexForTransition;
+- (BOOL)isAudioSessionMuted;
+- (void)handlePan:(UIPanGestureRecognizer*)gesture;
 @end
 
 @interface T1ImmersiveViewControllerV2 : UIViewController

@@ -238,7 +238,7 @@
 "DISABLE_DOUBLE_TAP_LIKE_DETAIL" = "Prevents double-tapping a video to like it.";
 
 "VIDEO_START_MUTED_TITLE" = "Open videos muted";
-"VIDEO_START_MUTED_DETAIL" = "Start videos muted when opening the full-screen player. You can turn sound on in the player.";
+"VIDEO_START_MUTED_DETAIL" = "Each full-screen video starts muted. Press Volume Up or tap the speaker to unmute the current video.";
 "RESTORE_VIDEO_TIMESTAMP_TITLE" = "Video timestamp";
 "RESTORE_VIDEO_TIMESTAMP_DETAIL" = "Shows timestamp on immersive player.";
 
