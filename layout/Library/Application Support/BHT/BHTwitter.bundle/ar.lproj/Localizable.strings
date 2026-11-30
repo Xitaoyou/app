@@ -231,6 +231,8 @@
 
 "FORCE_TWEET_FULL_FRAME_TITLE" = "صور كبيرة";
 
+"VIDEO_START_MUTED_TITLE" = "فتح الفيديوهات بدون صوت";
+"VIDEO_START_MUTED_DETAIL" = "يبدأ الفيديو صامتًا عند فتح مشغل ملء الشاشة. يمكنك تشغيل الصوت من المشغل.";
 "RESTORE_VIDEO_TIMESTAMP_TITLE" = "توقيت الفيديو";
 "RESTORE_VIDEO_TIMESTAMP_DETAIL" = "عرض توقيت الفيديو في مشغل ملء الشاشة.";
 

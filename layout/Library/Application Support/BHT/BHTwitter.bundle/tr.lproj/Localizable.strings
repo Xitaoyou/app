@@ -246,6 +246,8 @@
 
 "FORCE_TWEET_FULL_FRAME_TITLE" = "Büyük görseller";
 
+"VIDEO_START_MUTED_TITLE" = "Videoları sessiz aç";
+"VIDEO_START_MUTED_DETAIL" = "Tam ekran oynatıcı açıldığında videolar sessiz başlar. Sesi oynatıcıdan açabilirsin.";
 "RESTORE_VIDEO_TIMESTAMP_TITLE" = "Video zaman etiketini göster";
 "RESTORE_VIDEO_TIMESTAMP_DETAIL" = "Sürükleyici oynatıcıda zaman etiketini gösterir.";
 

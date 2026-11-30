@@ -155,6 +155,8 @@
 
 "FORCE_TWEET_FULL_FRAME_TITLE" = "Große Bilder";
 
+"VIDEO_START_MUTED_TITLE" = "Videos stumm öffnen";
+"VIDEO_START_MUTED_DETAIL" = "Videos starten im Vollbild ohne Ton. Du kannst den Ton im Player einschalten.";
 "RESTORE_VIDEO_TIMESTAMP_TITLE" = "Video-Zeitstempel";
 "RESTORE_VIDEO_TIMESTAMP_DETAIL" = "Zeigt Zeitstempel im Vollbild-Videoplayer an.";
 

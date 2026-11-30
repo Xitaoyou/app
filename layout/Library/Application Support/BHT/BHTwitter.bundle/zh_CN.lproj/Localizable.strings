@@ -173,6 +173,8 @@
 
 "FORCE_TWEET_FULL_FRAME_TITLE" = "大图显示";
 
+"VIDEO_START_MUTED_TITLE" = "打开视频时默认静音";
+"VIDEO_START_MUTED_DETAIL" = "打开全屏视频时先静音，可在播放器中手动打开声音。";
 "RESTORE_VIDEO_TIMESTAMP_TITLE" = "视频时间戳";
 "RESTORE_VIDEO_TIMESTAMP_DETAIL" = "在沉浸式播放器中显示时间戳。";
 

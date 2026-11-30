@@ -237,6 +237,8 @@
 "DISABLE_DOUBLE_TAP_LIKE_TITLE" = "Disable double-tap to like";
 "DISABLE_DOUBLE_TAP_LIKE_DETAIL" = "Prevents double-tapping a video to like it.";
 
+"VIDEO_START_MUTED_TITLE" = "Open videos muted";
+"VIDEO_START_MUTED_DETAIL" = "Start videos muted when opening the full-screen player. You can turn sound on in the player.";
 "RESTORE_VIDEO_TIMESTAMP_TITLE" = "Video timestamp";
 "RESTORE_VIDEO_TIMESTAMP_DETAIL" = "Shows timestamp on immersive player.";
 

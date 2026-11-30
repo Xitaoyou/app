@@ -155,6 +155,8 @@
 
 "FORCE_TWEET_FULL_FRAME_TITLE" = "Stora bilder";
 
+"VIDEO_START_MUTED_TITLE" = "Öppna videor utan ljud";
+"VIDEO_START_MUTED_DETAIL" = "Videor startar utan ljud när helskärmsspelaren öppnas. Du kan slå på ljudet i spelaren.";
 "RESTORE_VIDEO_TIMESTAMP_TITLE" = "Video-tidsstämpel";
 "RESTORE_VIDEO_TIMESTAMP_DETAIL" = "Visar tidsstämpel på den uppslukande spelaren.";
 

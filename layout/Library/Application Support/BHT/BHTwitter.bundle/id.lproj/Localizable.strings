@@ -155,6 +155,8 @@
 
 "FORCE_TWEET_FULL_FRAME_TITLE" = "Gambar besar";
 
+"VIDEO_START_MUTED_TITLE" = "Buka video tanpa suara";
+"VIDEO_START_MUTED_DETAIL" = "Video dimulai tanpa suara saat pemutar layar penuh dibuka. Anda dapat menyalakan suara di pemutar.";
 "RESTORE_VIDEO_TIMESTAMP_TITLE" = "Penanda Waktu Video";
 "RESTORE_VIDEO_TIMESTAMP_DETAIL" = "Menampilkan penanda waktu pada pemutar penuh.";
 

@@ -204,6 +204,8 @@
 
 "FORCE_TWEET_FULL_FRAME_TITLE" = "Velike slike";
 
+"VIDEO_START_MUTED_TITLE" = "Otvori videozapise bez zvuka";
+"VIDEO_START_MUTED_DETAIL" = "Videozapisi se pokreću bez zvuka u reproduktoru preko cijelog zaslona. Zvuk možete uključiti u reproduktoru.";
 "RESTORE_VIDEO_TIMESTAMP_TITLE" = "Vremenska oznaka videa";
 "RESTORE_VIDEO_TIMESTAMP_DETAIL" = "Prikazuje vremensku oznaku u videu u punom prikazu.";
 

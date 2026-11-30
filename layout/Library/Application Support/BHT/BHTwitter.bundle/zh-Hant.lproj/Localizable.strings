@@ -231,6 +231,8 @@
 
 "FORCE_TWEET_FULL_FRAME_TITLE" = "顯示完整大圖";
 
+"VIDEO_START_MUTED_TITLE" = "開啟影片時預設靜音";
+"VIDEO_START_MUTED_DETAIL" = "開啟全螢幕影片時先靜音，可在播放器中手動開啟聲音。";
 "RESTORE_VIDEO_TIMESTAMP_TITLE" = "顯示影片時間";
 "RESTORE_VIDEO_TIMESTAMP_DETAIL" = "在沉浸式播放器中顯示時間戳記。";
 

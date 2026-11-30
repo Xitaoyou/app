@@ -207,6 +207,8 @@
 
 "FORCE_TWEET_FULL_FRAME_TITLE" = "Великі зображення";
 
+"VIDEO_START_MUTED_TITLE" = "Відкривати відео без звуку";
+"VIDEO_START_MUTED_DETAIL" = "У повноекранному програвачі відео запускається без звуку. Звук можна ввімкнути в програвачі.";
 "RESTORE_VIDEO_TIMESTAMP_TITLE" = "Час у відео";
 "RESTORE_VIDEO_TIMESTAMP_DETAIL" = "Показує часову мітку в повноекранному режимі відео.";
 

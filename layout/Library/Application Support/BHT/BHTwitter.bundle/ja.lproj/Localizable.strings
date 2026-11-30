@@ -237,6 +237,8 @@
 "DISABLE_DOUBLE_TAP_LIKE_TITLE" = "ダブルタップによる「いいね」を無効化";
 "DISABLE_DOUBLE_TAP_LIKE_DETAIL" = "動画をダブルタップして「いいね」を付ける機能を防ぎます。";
 
+"VIDEO_START_MUTED_TITLE" = "動画をミュートで開く";
+"VIDEO_START_MUTED_DETAIL" = "全画面プレーヤーを開くと動画はミュートで再生されます。プレーヤーで音をオンにできます。";
 "RESTORE_VIDEO_TIMESTAMP_TITLE" = "動画のタイムスタンプ";
 "RESTORE_VIDEO_TIMESTAMP_DETAIL" = "没入型プレーヤーにタイムスタンプを表示します。";
 

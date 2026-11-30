@@ -204,6 +204,9 @@
 
 @interface T1ImmersiveFullScreenViewController : UIViewController
 @property (retain, nonatomic) UIPanGestureRecognizer* dismissGesture;
+@property (readonly, nonatomic) id initialBroadcast;
+@property (readonly, nonatomic) NSString* initialBroadcastID;
+- (BOOL)_isInitialStatusCurrentlyDocked;
 @end
 
 @interface T1ImmersiveViewController : UIViewController

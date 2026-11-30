@@ -182,6 +182,11 @@ static NSDictionary<NSString*, NSDictionary*>* BHTSettingsPages(void) {
                         @"type": @"toggle"
                     },
                     @{
+                        @"key": @"video_start_muted",
+                        @"default": @NO,
+                        @"type": @"toggle"
+                    },
+                    @{
                         @"key": @"restore_video_timestamp",
                         @"default": @NO,
                         @"type": @"toggle"

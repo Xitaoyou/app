@@ -202,6 +202,8 @@
 
 "FORCE_TWEET_FULL_FRAME_TITLE" = "Duże zdjęcia";
 
+"VIDEO_START_MUTED_TITLE" = "Otwieraj filmy bez dźwięku";
+"VIDEO_START_MUTED_DETAIL" = "Filmy w odtwarzaczu pełnoekranowym są początkowo wyciszone. Dźwięk możesz włączyć w odtwarzaczu.";
 "RESTORE_VIDEO_TIMESTAMP_TITLE" = "Licznik czasu w filmach";
 "RESTORE_VIDEO_TIMESTAMP_DETAIL" = "Pokazuje czas odtwarzania w pełnoekranowym odtwarzaczu.";
 

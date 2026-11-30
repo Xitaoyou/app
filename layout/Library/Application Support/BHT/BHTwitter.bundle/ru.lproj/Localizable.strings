@@ -231,6 +231,8 @@
 
 "FORCE_TWEET_FULL_FRAME_TITLE" = "Показывать большие изображения";
 
+"VIDEO_START_MUTED_TITLE" = "Открывать видео без звука";
+"VIDEO_START_MUTED_DETAIL" = "При открытии полноэкранного проигрывателя видео запускается без звука. Звук можно включить в проигрывателе.";
 "RESTORE_VIDEO_TIMESTAMP_TITLE" = "Метка времени видео";
 "RESTORE_VIDEO_TIMESTAMP_DETAIL" = "Показывает метку времени в полноэкранном режиме.";
 

@@ -231,6 +231,8 @@
 
 "FORCE_TWEET_FULL_FRAME_TITLE" = "Images larges";
 
+"VIDEO_START_MUTED_TITLE" = "Ouvrir les vidéos en sourdine";
+"VIDEO_START_MUTED_DETAIL" = "Les vidéos démarrent sans son dans le lecteur plein écran. Vous pouvez réactiver le son dans le lecteur.";
 "RESTORE_VIDEO_TIMESTAMP_TITLE" = "Horodatage vidéo";
 "RESTORE_VIDEO_TIMESTAMP_DETAIL" = "Affiche l'horodatage dans le lecteur immersif.";
 

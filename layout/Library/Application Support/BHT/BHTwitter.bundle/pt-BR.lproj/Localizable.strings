@@ -166,6 +166,8 @@
 "AUTO_HIGHEST_LOAD_DETAIL" = "Sempre carrega fotos e vídeos na maior resolução possível.";
 "DISABLE_VIDEO_CAPTIONS_TITLE" = "Sem legendas nos vídeos";
 "FORCE_TWEET_FULL_FRAME_TITLE" = "Imagens grandes";
+"VIDEO_START_MUTED_TITLE" = "Abrir vídeos sem som";
+"VIDEO_START_MUTED_DETAIL" = "Os vídeos iniciam sem som ao abrir o player em tela cheia. Você pode ativar o som no player.";
 "RESTORE_VIDEO_TIMESTAMP_TITLE" = "Tempo do vídeo";
 "RESTORE_VIDEO_TIMESTAMP_DETAIL" = "Mostra o tempo no player imersivo.";
 "TAP_TO_PAUSE_TITLE" = "Tocar para pausar vídeos";

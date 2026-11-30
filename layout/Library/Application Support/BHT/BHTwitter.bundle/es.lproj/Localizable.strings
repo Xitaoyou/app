@@ -239,6 +239,8 @@
 
 "FORCE_TWEET_FULL_FRAME_TITLE" = "Imágenes grandes";
 
+"VIDEO_START_MUTED_TITLE" = "Abrir vídeos sin sonido";
+"VIDEO_START_MUTED_DETAIL" = "Los vídeos se silencian al abrir el reproductor a pantalla completa. Puedes activar el sonido en el reproductor.";
 "RESTORE_VIDEO_TIMESTAMP_TITLE" = "Marca de tiempo en vídeos";
 "RESTORE_VIDEO_TIMESTAMP_DETAIL" = "Muestra la marca de tiempo en el reproductor inmersivo.";
 
