@@ -37,6 +37,7 @@ static void Request(NSURLRequest *request, void (^done)(NSDictionary *)) {
 @property (nonatomic, copy) NSString *refreshToken;
 @property (nonatomic, copy) NSString *accessToken;
 @property (nonatomic, strong) NSDate *expiry;
+@property (nonatomic, strong) NSMutableArray<void (^)(NSString *, NSString *)> *pendingTokenCallbacks;
 @property (nonatomic, strong) ASWebAuthenticationSession *session;
 @property (nonatomic, weak) UIWindow *window;
 @end
@@ -160,15 +161,31 @@ static void Request(NSURLRequest *request, void (^done)(NSDictionary *)) {
 - (void)token:(void (^)(NSString *, NSString *))completion {
     if (self.accessToken.length && self.expiry.timeIntervalSinceNow > 0) { completion(self.accessToken, nil); return; }
     if (!self.refreshToken.length || !self.clientID.length) { completion(nil, @"请先连接 Google Drive"); return; }
+    // Coalesce concurrent refreshes (upload queue + gallery previews) into one request.
+    if (self.pendingTokenCallbacks) { [self.pendingTokenCallbacks addObject:[completion copy]]; return; }
+    self.pendingTokenCallbacks = [NSMutableArray arrayWithObject:[completion copy]];
     NSString *account = self.account;
     [self exchange:@{@"client_id": self.clientID, @"grant_type": @"refresh_token", @"refresh_token": self.refreshToken}
          completion:^(NSDictionary *tokens) {
+        NSArray *callbacks = self.pendingTokenCallbacks;
+        self.pendingTokenCallbacks = nil;
         if (![self.account isEqualToString:account] || ![tokens[@"access_token"] length]) {
-            completion(nil, @"无法更新 Google 授权，请检查网络或重新登录"); return;
+            for (void (^callback)(NSString *, NSString *) in callbacks) {
+                callback(nil, @"无法更新 Google 授权，请检查网络或重新登录");
+            }
+            return;
         }
         self.accessToken = tokens[@"access_token"];
         self.expiry = [NSDate dateWithTimeIntervalSinceNow:MAX(0, [tokens[@"expires_in"] doubleValue] - 60)];
-        completion(self.accessToken, nil);
+        NSString *rotated = tokens[@"refresh_token"];
+        if ([rotated isKindOfClass:NSString.class] && rotated.length && ![rotated isEqualToString:self.refreshToken]) {
+            NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"sub": account ?: @"", @"refresh": rotated} options:0 error:nil];
+            if (data && SecItemUpdate((__bridge CFDictionaryRef)[self keychainQuery],
+                                      (__bridge CFDictionaryRef)@{(__bridge id)kSecValueData: data}) == errSecSuccess) {
+                self.refreshToken = rotated;
+            }
+        }
+        for (void (^callback)(NSString *, NSString *) in callbacks) callback(self.accessToken, nil);
     }];
 }
 

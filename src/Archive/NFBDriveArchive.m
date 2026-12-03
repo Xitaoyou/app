@@ -305,6 +305,8 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
 @property (nonatomic) NSUInteger retries;
 @property (nonatomic) BOOL retriedAuth;
 @property (nonatomic) BOOL recoveringExpiredUpload;
+@property (nonatomic, strong) NSMutableDictionary *folderCache;
+@property (nonatomic) UIBackgroundTaskIdentifier backgroundTask;
 + (instancetype)shared;
 - (BOOL)save;
 - (void)run;
@@ -353,6 +355,11 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
         config.URLCredentialStorage = nil;
         config.HTTPShouldSetCookies = NO;
         self.session = [NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:nil];
+        self.backgroundTask = UIBackgroundTaskInvalid;
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appDidEnterBackground:)
+            name:UIApplicationDidEnterBackgroundNotification object:nil];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appWillEnterForeground:)
+            name:UIApplicationWillEnterForegroundNotification object:nil];
     }
     return self;
 }
@@ -620,6 +627,7 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
     NSString *account = job[@"account"];
     if (![NFBDriveAuth.shared.account isEqualToString:account]) { completion(@"请连接收藏时使用的 Google 账号。"); return; }
     self.removing = job;
+    [self.folderCache removeAllObjects];
     BOOL wasPending = [job[@"driveRemovalPending"] boolValue];
     job[@"driveRemovalPending"] = @YES;
     if (![self save]) {
@@ -705,6 +713,7 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
         job[@"driveRemovalPending"] = @YES;
     }
     self.removing = [author mutableCopy];
+    [self.folderCache removeAllObjects];
     if (![self save]) {
         for (NSMutableDictionary *job in newlyPending) [job removeObjectForKey:@"driveRemovalPending"];
         self.removing = nil;
@@ -736,8 +745,70 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
     }];
 }
 
+- (void)appDidEnterBackground:(NSNotification *)note { [self beginBackgroundGuard]; }
+
+- (void)appWillEnterForeground:(NSNotification *)note {
+    [self endBackgroundGuard];
+    [self run];
+}
+
+- (void)beginBackgroundGuard {
+    if (!self.active || self.backgroundTask != UIBackgroundTaskInvalid) return;
+    __weak NFBArchiveQueue *weakSelf = self;
+    self.backgroundTask = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"NFBDriveArchive" expirationHandler:^{
+        NFBArchiveQueue *queue = weakSelf;
+        if (!queue) return;
+        [queue suspendActiveForBackground];
+        [queue endBackgroundGuard];
+    }];
+}
+
+- (void)endBackgroundGuard {
+    if (self.backgroundTask == UIBackgroundTaskInvalid) return;
+    UIBackgroundTaskIdentifier task = self.backgroundTask;
+    self.backgroundTask = UIBackgroundTaskInvalid;
+    [UIApplication.sharedApplication endBackgroundTask:task];
+}
+
+// iOS is about to suspend the app: put the running job back in the queue
+// (keeping download resume data) instead of letting the transfer fail.
+- (void)suspendActiveForBackground {
+    NSMutableDictionary *job = self.active;
+    if (!job) return;
+    self.generation++;
+    NSUInteger index = [job[@"fileIndex"] unsignedIntegerValue];
+    if ([job[@"state"] isEqualToString:@"running"]) {
+        job[@"state"] = @"waiting";
+        job[@"message"] = @"已暂停，回到前台后继续";
+    }
+    if ([self.network isKindOfClass:NSURLSessionDownloadTask.class]) {
+        [(NSURLSessionDownloadTask *)self.network cancelByProducingResumeData:^(NSData *data) {
+            if (!data.length) return;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (index >= [job[@"files"] count]) return;
+                job[@"files"][index][@"downloadResume"] = [data base64EncodedStringWithOptions:0];
+                [self save];
+            });
+        }];
+    } else {
+        [self.network cancel];
+    }
+    if (self.mediaSession) {
+        [FFmpegKit cancel:[self.mediaSession getSessionId]];
+        self.mediaSession = nil;
+    }
+    self.network = nil;
+    self.active = nil;
+    [self save];
+}
+
 - (void)run {
     if (self.active) return;
+    BOOL started = NO;
+    for (NSMutableDictionary *job in self.jobs) {
+        if ([job[@"state"] isEqualToString:@"waiting"] && ![job[@"driveRemovalPending"] boolValue]) { started = YES; break; }
+    }
+    if (!started) [self endBackgroundGuard];
     for (NSMutableDictionary *job in self.jobs) {
         if (![job[@"state"] isEqualToString:@"waiting"] || [job[@"driveRemovalPending"] boolValue]) continue;
         self.active = job;
@@ -771,6 +842,7 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
                 if (generation != self.generation || !self.active) return;
                 self.network = nil;
                 NSInteger code = [(NSHTTPURLResponse *)response statusCode];
+                if (code >= 200 && code < 400) self.retriedAuth = NO;
                 if (code == 401 && !self.retriedAuth) {
                     self.retriedAuth = YES;
                     [NFBDriveAuth.shared invalidateAccessToken];
@@ -801,6 +873,7 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
     id errors = [failure isKindOfClass:NSDictionary.class] ? failure[@"errors"] : nil;
     id first = [errors isKindOfClass:NSArray.class] ? [errors firstObject] : nil;
     NSString *reason = [first isKindOfClass:NSDictionary.class] ? first[@"reason"] : nil;
+    if (code == 404) [self.folderCache removeAllObjects];
     if (!code || code == 429 || code >= 500 || [reason isEqualToString:@"rateLimitExceeded"] ||
         [reason isEqualToString:@"userRateLimitExceeded"]) {
         [self retry:@"Drive 暂时不可用，请重试" operation:operation];
@@ -834,9 +907,21 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
 }
 
 - (void)folder:(NSString *)key name:(NSString *)name parent:(NSString *)parent completion:(void (^)(NSString *))completion {
+    // Folder lookups are cached briefly so a large archive does not repeat two
+    // Drive searches per post (which trips rate limits).
+    NSString *cacheKey = [NSString stringWithFormat:@"%@|%@|%@|%@", self.active[@"account"] ?: @"", parent, key, name];
+    NSArray *cached = self.folderCache[cacheKey];
+    if (cached.count == 2 && [cached[0] length] && [cached[1] timeIntervalSinceNow] > 0) { completion(cached[0]); return; }
+    void (^remember)(NSString *) = ^(NSString *folderID) {
+        if (folderID.length) {
+            if (!self.folderCache) self.folderCache = [NSMutableDictionary dictionary];
+            self.folderCache[cacheKey] = @[folderID, [NSDate dateWithTimeIntervalSinceNow:600]];
+        }
+        completion(folderID);
+    };
     [self find:key parent:parent completion:^(NSDictionary *found) {
         NSString *folderID = found[@"id"];
-        if (folderID.length && [found[@"name"] isEqualToString:name]) { completion(folderID); return; }
+        if (folderID.length && [found[@"name"] isEqualToString:name]) { remember(folderID); return; }
         NSDictionary *body = folderID.length ? @{@"name": name} :
             @{@"name": name, @"parents": @[parent], @"mimeType": @"application/vnd.google-apps.folder",
               @"appProperties": @{@"nfbArchiveKey": key}};
@@ -849,7 +934,7 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
                 return;
             }
             self.retries = 0;
-            completion(json[@"id"]);
+            remember(json[@"id"]);
         }];
     }];
 }
@@ -980,16 +1065,23 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
             if (generation != self.generation || !self.active) return;
             self.mediaSession = nil;
             NSDictionary *best = nil;
+            BOOL bestHasAudio = NO;
             long long bestPixels = 0, bestBitrate = 0;
             NSArray *programs = [json isKindOfClass:NSDictionary.class] ? json[@"programs"] : nil;
+            BOOL probeOK = [ReturnCode isSuccess:[session getReturnCode]] && [programs isKindOfClass:NSArray.class] && programs.count > 0;
             for (NSDictionary *program in programs) {
                 if (![program[@"program_id"] isKindOfClass:NSNumber.class]) continue;
+                BOOL hasAudio = NO;
+                for (NSDictionary *stream in program[@"streams"]) {
+                    if ([stream[@"codec_type"] isEqualToString:@"audio"]) hasAudio = YES;
+                }
                 for (NSDictionary *stream in program[@"streams"]) {
                     if (![stream[@"codec_type"] isEqualToString:@"video"]) continue;
                     long long pixels = [stream[@"width"] longLongValue] * [stream[@"height"] longLongValue];
                     long long bitrate = [stream[@"bit_rate"] longLongValue] ?: [program[@"tags"][@"variant_bitrate"] longLongValue];
                     if (pixels > 0 && (!best || BetterVideo(pixels, bitrate, bestPixels, bestBitrate))) {
                         best = program;
+                        bestHasAudio = hasAudio;
                         bestPixels = pixels;
                         bestBitrate = bitrate;
                     }
@@ -997,9 +1089,28 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
             }
             long long mp4Pixels = [file[@"videoPixels"] longLongValue] ?: VideoPixels(file[@"source"]);
             BOOL hlsOnly = [file[@"playlist"] boolValue];
+            if (!probeOK) {
+                // A failed probe must not permanently lock in the lower MP4 quality.
+                if (self.retries < 2) {
+                    [self retry:@"视频画质探测失败，正在重试" operation:^{
+                        [self selectVideoForFile:file playlist:playlist key:key index:index];
+                    }];
+                    return;
+                }
+                if (hlsOnly) { [self stop:@"failed" message:@"无法解析视频清晰度，请重试"]; return; }
+                // MP4 fallback for this attempt only; manual retry clears these keys.
+                file[@"selectedPlaylist"] = @NO;
+                file[@"probeFallback"] = @YES;
+                if (![self save]) { [self stop:@"failed" message:@"无法保存视频画质选择"]; return; }
+                [self prepare:file key:key index:index];
+                return;
+            }
             BOOL useHLS = hlsOnly || (best && BetterVideo(bestPixels, bestBitrate, mp4Pixels, [file[@"videoBitrate"] longLongValue]));
             file[@"selectedPlaylist"] = @(useHLS);
-            if (useHLS && best) file[@"videoProgram"] = best[@"program_id"];
+            if (useHLS && best) {
+                file[@"videoProgram"] = best[@"program_id"];
+                file[@"videoProgramHasAudio"] = @(bestHasAudio);
+            }
             if (![self save]) { [self stop:@"failed" message:@"无法保存视频画质选择"]; return; }
             [self prepare:file key:key index:index];
         });
@@ -1050,8 +1161,10 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
         NSNumber *program = file[@"videoProgram"];
         if (program) {
             NSString *prefix = [NSString stringWithFormat:@"0:p:%@", program];
-            [args addObjectsFromArray:@[@"-map", [prefix stringByAppendingString:@":v:0"],
-                                       @"-map", [prefix stringByAppendingString:@":a:0?"]]];
+            [args addObjectsFromArray:@[@"-map", [prefix stringByAppendingString:@":v:0"]]];
+            // X HLS v2 often keeps audio in a separate rendition outside the video program.
+            [args addObjectsFromArray:@[@"-map", [file[@"videoProgramHasAudio"] boolValue] ?
+                [prefix stringByAppendingString:@":a:0?"] : @"0:a:0?"]];
         }
         // Without program data FFmpeg selects the highest-resolution video automatically.
         [args addObjectsFromArray:@[@"-sn", @"-dn", @"-c", @"copy", @"-movflags", @"+faststart", temporary.path]];
@@ -1191,7 +1304,8 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
     if (offset) {
         self.active[@"message"] = [NSString stringWithFormat:@"上传文件 %lu/%lu · %.0f%%",
             (unsigned long)(index + 1), (unsigned long)[self.active[@"files"] count], 100.0 * start / size];
-        [self save];
+        // Progress is only in-memory; avoid rewriting queue.json on every chunk.
+        [NSNotificationCenter.defaultCenter postNotificationName:Changed object:nil];
     }
     [self request:request reply:^(NSDictionary *json, NSHTTPURLResponse *response, NSError *error) {
         NSInteger code = response.statusCode;
@@ -1249,6 +1363,8 @@ static char ArchiveScannerKey;
 @property (nonatomic) NSTimeInterval lastAdvance;
 @property (nonatomic) NSTimeInterval lastScroll;
 @property (nonatomic) NSTimeInterval lastTick;
+@property (nonatomic) NSTimeInterval lastSave;
+@property (nonatomic) NSUInteger quietScrolls;
 @property (nonatomic) NSUInteger sourceIndex;
 @property (nonatomic) BOOL paused;
 @end
@@ -1303,7 +1419,7 @@ static BOOL RefreshMissingMedia(NFBArchiveQueue *queue, NSMutableDictionary *job
         file[@"playlistSource"] = fresh[@"playlistSource"] ?: @"";
         file[@"videoPixels"] = fresh[@"videoPixels"] ?: @0;
         file[@"videoBitrate"] = fresh[@"videoBitrate"] ?: @0;
-        [file removeObjectsForKeys:@[@"downloadResume", @"session", @"error", @"photoPolicy", @"selectedPlaylist", @"videoProgram"]];
+        [file removeObjectsForKeys:@[@"downloadResume", @"session", @"error", @"photoPolicy", @"selectedPlaylist", @"videoProgram", @"videoProgramHasAudio", @"probeFallback"]];
         refreshed = YES;
     }
     return refreshed;
@@ -1396,6 +1512,8 @@ void NFBArchiveCaptureSections(id controller, NSArray *sections) {
     self.lastAdvance = NSProcessInfo.processInfo.systemUptime;
     self.lastTick = self.lastAdvance;
     self.lastScroll = 0;
+    self.lastSave = 0;
+    self.quietScrolls = 0;
     [self.processedPosts removeAllObjects];
     self.states[self.sourceIndex] = [self.retriedSources containsIndex:self.sourceIndex] ? @"正在重试" : @"正在加载";
     self.batch[@"sources"] = [self.states copy];
@@ -1618,13 +1736,18 @@ void NFBArchiveCaptureSections(id controller, NSArray *sections) {
     if (changed) {
         self.batch[@"posts"] = known.allObjects;
         self.batch[@"unreadable"] = unreadable.allObjects;
-        if (![queue save]) { [self stop:@"incomplete" message:@"无法保存扫描进度"]; return; }
+        // Throttle full queue.json rewrites; stop/finish always save.
+        if (self.lastSave == 0 || now - self.lastSave >= 3.0) {
+            if (![queue save]) { [self stop:@"incomplete" message:@"无法保存扫描进度"]; return; }
+            self.lastSave = now;
+        }
         [queue run];
     }
 
     if (![self.lastSignature isEqualToArray:signature]) {
         self.lastSignature = [signature copy];
         self.lastAdvance = now;
+        self.quietScrolls = 0;
     }
     SEL tail = @selector(tfn_isContentScrolledToBottom);
     SEL scroll = @selector(scrollViewDidScroll:);
@@ -1632,17 +1755,23 @@ void NFBArchiveCaptureSections(id controller, NSArray *sections) {
         ObjectValue(source, @"tableViewIfLoaded") ?: ObjectValue(source, @"collectionViewIfLoaded");
     BOOL canPage = [content isKindOfClass:UIScrollView.class] &&
                    [source respondsToSelector:tail] && [source respondsToSelector:scroll];
+    BOOL loading = ([source respondsToSelector:@selector(isLoadingBottom)] &&
+                    ((BOOL (*)(id, SEL))objc_msgSend)(source, @selector(isLoadingBottom))) ||
+                   ([source respondsToSelector:@selector(isLoadingTop)] &&
+                    ((BOOL (*)(id, SEL))objc_msgSend)(source, @selector(isLoadingTop)));
+    BOOL atBottom = canPage && ((BOOL (*)(id, SEL))objc_msgSend)(source, tail);
     if (error) { [self finishSource:@"分页失败" retry:YES]; return; }
-    if (initialized && sections && canPage &&
-        ((BOOL (*)(id, SEL))objc_msgSend)(source, tail)) {
+    // Being scrolled to the bottom only means a request may be in flight; the
+    // list is finished only after several scrolls in a row brought nothing new.
+    if (initialized && sections && canPage && !loading && atBottom && self.quietScrolls >= 4) {
         [self finishSource:@"已到尾" retry:NO];
         return;
     }
-    if (now - self.lastAdvance > 30) {
+    if (now - self.lastAdvance > 45) {
         [self finishSource:initialized ? (canPage ? @"分页超时" : @"分页不可用") : @"加载超时" retry:YES];
         return;
     }
-    if (initialized && canPage && now - self.lastScroll >= 2.0) {
+    if (initialized && canPage && !loading && now - self.lastScroll >= 2.0) {
         self.lastScroll = now;
         self.states[self.sourceIndex] = @"扫描中";
         [source.view layoutIfNeeded];
@@ -1654,6 +1783,12 @@ void NFBArchiveCaptureSections(id controller, NSArray *sections) {
             [content layoutIfNeeded];
         }
         ((void (*)(id, SEL, id))objc_msgSend)(source, scroll, content);
+        if (self.quietScrolls >= 1 && [source respondsToSelector:@selector(loadBottom:)] &&
+            !([source respondsToSelector:@selector(isLoadingBottom)] &&
+              ((BOOL (*)(id, SEL))objc_msgSend)(source, @selector(isLoadingBottom)))) {
+            ((void (*)(id, SEL, id))objc_msgSend)(source, @selector(loadBottom:), nil);
+        }
+        self.quietScrolls++;
     }
     self.label.text = [self summary];
 }
@@ -2133,7 +2268,7 @@ static void TrashSelectedArchives(NSArray<NSDictionary *> *rows, NSUInteger inde
         for (NSMutableDictionary *job in jobs) {
             if ([job[@"driveRemovalPending"] boolValue]) continue;
             if (![job[@"state"] isEqualToString:@"paused"] && ![job[@"state"] isEqualToString:@"failed"]) continue;
-            for (NSMutableDictionary *file in job[@"files"]) [file removeObjectForKey:@"error"];
+            for (NSMutableDictionary *file in job[@"files"]) { [file removeObjectForKey:@"error"]; if (![file[@"done"] boolValue]) [file removeObjectsForKeys:@[@"selectedPlaylist", @"videoProgram", @"videoProgramHasAudio", @"probeFallback"]]; }
             [queue resume:job];
         }
     }]];
@@ -2185,7 +2320,7 @@ static void TrashSelectedArchives(NSArray<NSDictionary *> *rows, NSUInteger inde
     } else if (![state isEqualToString:@"complete"] && ![job[@"driveRemovalPending"] boolValue]) {
         [alert addAction:[UIAlertAction actionWithTitle:[state isEqualToString:@"failed"] ? @"重试失败项" : @"继续"
             style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-                for (NSMutableDictionary *file in job[@"files"]) [file removeObjectForKey:@"error"];
+                for (NSMutableDictionary *file in job[@"files"]) { [file removeObjectForKey:@"error"]; if (![file[@"done"] boolValue]) [file removeObjectsForKeys:@[@"selectedPlaylist", @"videoProgram", @"videoProgramHasAudio", @"probeFallback"]]; }
                 [queue resume:job];
             }]];
     }
@@ -2374,6 +2509,7 @@ typedef void (^GalleryPreviewReply)(NSString *fileID, UIImage *image);
 @implementation NFBArchiveGalleryController
 - (void)viewDidLoad {
     [super viewDidLoad];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(archiveDidChange:) name:Changed object:nil];
     self.tableView.rowHeight = UITableViewAutomaticDimension;
     self.tableView.estimatedRowHeight = 84;
     if (self.post) {
@@ -2396,6 +2532,16 @@ typedef void (^GalleryPreviewReply)(NSString *fileID, UIImage *image);
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     if (!self.isEditing) [self refreshContent];
+}
+
+- (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
+
+- (void)archiveDidChange:(NSNotification *)note {
+    if (self.isEditing || !self.viewIfLoaded.window) return;
+    if (self.post && ![NFBArchiveQueue.shared.jobs containsObject:self.post]) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!self.isEditing && self.viewIfLoaded.window) [self refreshContent];
+    });
 }
 
 - (void)refreshContent {
@@ -2561,6 +2707,13 @@ typedef void (^GalleryPreviewReply)(NSString *fileID, UIImage *image);
     if (self.post) {
         if (indexPath.section != 1) return;
         NSUInteger index = indexPath.row + (HasTextFile(self.post) ? 1 : 0);
+        // A finished upload already knows its Drive file; open it without a metadata round trip.
+        NSString *directID = index < [self.post[@"files"] count] ? self.post[@"files"][index][@"driveID"] : nil;
+        if (ValidDriveID(directID)) {
+            NSURL *direct = [NSURL URLWithString:[NSString stringWithFormat:@"https://drive.google.com/file/d/%@/view", directID]];
+            [UIApplication.sharedApplication openURL:direct options:@{} completionHandler:nil];
+            return;
+        }
         __weak typeof(self) weakSelf = self;
         [NFBArchivePreviews.shared load:self.post index:index completion:^(NSString *fileID, UIImage *image) {
             NFBArchiveGalleryController *controller = weakSelf;
@@ -2629,7 +2782,7 @@ void NFBArchivePost(UIViewController *presenter, id status) {
                 return;
             }
             if ([existing[@"state"] isEqualToString:@"failed"]) {
-                for (NSMutableDictionary *file in existing[@"files"]) [file removeObjectForKey:@"error"];
+                for (NSMutableDictionary *file in existing[@"files"]) { [file removeObjectForKey:@"error"]; if (![file[@"done"] boolValue]) [file removeObjectsForKeys:@[@"selectedPlaylist", @"videoProgram", @"videoProgramHasAudio", @"probeFallback"]]; }
                 [queue resume:existing];
             }
         }
