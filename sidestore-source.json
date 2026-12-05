@@ -12,6 +12,15 @@
                      "versions":  [
                                       {
                                           "version":  "12.42.1",
+                                          "buildVersion":  "12",
+                                          "date":  "2026-12-05T19:28:37Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r12/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build12.ipa",
+                                          "size":  281753710,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "深度边界加固：排除置顶旧帖污染合并水位线、停在顶部不误判到尾、拖动不再把已放出的老帖子藏回、支持 CollectionView 与空列表识别，并补齐云收藏底层 status ivar 解析兜底。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
                                           "buildVersion":  "11",
                                           "date":  "2026-12-05T18:11:25Z",
                                           "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r11/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build11.ipa",
