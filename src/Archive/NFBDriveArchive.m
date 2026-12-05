@@ -182,8 +182,8 @@ static NSArray *MediaFiles(id status) {
 }
 
 static NSDictionary *Snapshot(id status) {
-    if ([IntegerValue(status, @"isRetweet") boolValue]) return nil;
     id inner = UnderlyingStatus(status);
+    if ([IntegerValue(status, @"isRetweet") boolValue] || [IntegerValue(inner, @"isRetweet") boolValue]) return nil;
     id author = ObjectValue(status, @"fromUser") ?: ObjectValue(status, @"author") ?:
                 ObjectValue(inner, @"fromUser") ?: ObjectValue(inner, @"author");
     NSNumber *protected = IntegerValue(author, @"protectedUser") ?:
@@ -201,8 +201,14 @@ static NSDictionary *Snapshot(id status) {
     NSString *body = (note ? StringValue(note, @[@"text", @"fullText"]) : nil) ?:
                      StringValue(status, @[@"originalText", @"fullText", @"text"]) ?:
                      StringValue(inner, @[@"originalText", @"fullText", @"text"]);
+    NSArray *assets = MediaFiles(status);
+    if (!assets) return nil;
+    if (!body) {
+        if (assets.count > 0) body = @"";
+        else return nil;
+    }
     if (!protected || protected.boolValue || authorID.longLongValue <= 0 || postID.longLongValue <= 0 ||
-        !handle.length || !body) return nil;
+        !handle.length) return nil;
     handle = [handle stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"@"]];
     if ([handle rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"] invertedSet]].location != NSNotFound || !handle.length) return nil;
 
@@ -215,8 +221,6 @@ static NSDictionary *Snapshot(id status) {
     NSString *timestamp = [formatter stringFromDate:date];
     if (timestamp.length < 20) return nil;
     NSString *link = [NSString stringWithFormat:@"https://x.com/i/status/%@", postID];
-    NSArray *assets = MediaFiles(status);
-    if (!assets) return nil;
     NSString *fileTime = [[[[timestamp substringToIndex:19] stringByReplacingOccurrencesOfString:@"T" withString:@" "]
                            stringByReplacingOccurrencesOfString:@":" withString:@"-"] stringByAppendingString:@"Z"];
     NSString *authorAndPost = [NSString stringWithFormat:@" (@%@) [%@]", handle, postID];
@@ -1731,7 +1735,8 @@ void NFBArchiveCaptureSections(id controller, NSArray *sections) {
             }
             [signature addObject:postID];
             if ([self.processedPosts containsObject:postID]) continue;
-            if ([IntegerValue(model, @"isRetweet") boolValue]) continue;
+            if ([IntegerValue(model, @"isRetweet") boolValue] ||
+                [IntegerValue(UnderlyingStatus(model), @"isRetweet") boolValue]) continue;
             NSString *authorID = [IntegerValue(model, @"fromUserID") stringValue];
             if (authorID.length && ![authorID isEqualToString:self.batch[@"author"]]) continue;
             NSDictionary *snapshot = Snapshot(model);
