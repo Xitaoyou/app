@@ -431,9 +431,8 @@ static id NFBResolveImmersiveStatus(UIViewController* vc) {
         id card = ((id (*)(id, SEL))objc_msgSend)(immersive, cardSel);
         resolved = NFBResolveArchivableStatus(card);
         if (resolved) return resolved;
-        for (const char* ivarName in (const char*[]){"viewModel", "statusViewModel", "status", "tweet", NULL}) {
-            if (!ivarName) break;
-            id ivarVal = nfb_objectIvar(card, ivarName);
+        for (NSString* ivarName in @[@"viewModel", @"statusViewModel", @"status", @"tweet"]) {
+            id ivarVal = nfb_objectIvar(card, ivarName.UTF8String);
             resolved = NFBResolveArchivableStatus(ivarVal);
             if (resolved) return resolved;
         }
