@@ -12,6 +12,15 @@
                      "versions":  [
                                       {
                                           "version":  "12.42.1",
+                                          "buildVersion":  "13",
+                                          "date":  "2026-12-05T22:02:54Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r13/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build13.ipa",
+                                          "size":  281757756,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "全场景无漏媒体加固：错误游标永不误判到尾并保留点击重试；首屏双路就绪同步消除快慢竞态；置顶旧帖顶置免裁剪、转推/乱序旧帖不再污染水位线；修复空列表 loadTop 恢复、延迟完成死锁与最后一次唤醒越界；视频控制器常驻可见标志；云收藏支持无配文纯媒体帖并兼容底层转推检查。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
                                           "buildVersion":  "12",
                                           "date":  "2026-12-05T19:28:37Z",
                                           "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r12/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build12.ipa",
