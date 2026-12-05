@@ -179,8 +179,8 @@ static NSDictionary *Snapshot(id status) {
     NSString *name = StringValue(status, @[@"fromUserFullName"]) ?:
                      StringValue(author, @[@"displayFullName", @"fullName", @"name"]) ?: handle;
     id note = ObjectValue(status, @"noteTweet");
-    NSString *body = note ? StringValue(note, @[@"text", @"fullText"]) :
-                            StringValue(status, @[@"originalText", @"fullText", @"text"]);
+    NSString *body = (note ? StringValue(note, @[@"text", @"fullText"]) : nil) ?:
+                     StringValue(status, @[@"originalText", @"fullText", @"text"]);
     if (!protected || protected.boolValue || authorID.longLongValue <= 0 || postID.longLongValue <= 0 ||
         !handle.length || !body) return nil;
     handle = [handle stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"@"]];
@@ -1660,7 +1660,7 @@ void NFBArchiveCaptureSections(id controller, NSArray *sections) {
     NSMutableArray *signature = [NSMutableArray array];
     NSMutableSet *known = [NSMutableSet setWithArray:self.batch[@"posts"]];
     NSMutableSet *unreadable = [NSMutableSet setWithArray:self.batch[@"unreadable"]];
-    BOOL changed = NO, error = NO;
+    BOOL changed = NO, error = NO, hasCursor = NO;
     Class statusClass = objc_getClass("URTTimelineStatusItemViewModel");
     Class statusAdapterClass = objc_getClass("T1TwitterCoreStatusViewModelAdapter");
     Class errorClass = objc_getClass("URTTimelineCursorErrorViewModel");
@@ -1680,6 +1680,7 @@ void NFBArchiveCaptureSections(id controller, NSArray *sections) {
             id model = unwrapDataViewItem(row);
             if (errorClass && [model isKindOfClass:errorClass]) { error = YES; continue; }
             if (cursorClass && [model isKindOfClass:cursorClass]) {
+                hasCursor = YES;
                 [signature addObject:[model description]];
                 continue;
             }
@@ -1763,7 +1764,8 @@ void NFBArchiveCaptureSections(id controller, NSArray *sections) {
     if (error) { [self finishSource:@"分页失败" retry:YES]; return; }
     // Being scrolled to the bottom only means a request may be in flight; the
     // list is finished only after several scrolls in a row brought nothing new.
-    if (initialized && sections && canPage && !loading && atBottom && self.quietScrolls >= 4) {
+    if (initialized && sections && canPage && !loading && atBottom &&
+        self.quietScrolls >= (hasCursor ? 10 : 4)) {
         [self finishSource:@"已到尾" retry:NO];
         return;
     }
@@ -1777,8 +1779,14 @@ void NFBArchiveCaptureSections(id controller, NSArray *sections) {
         [source.view layoutIfNeeded];
         [content layoutIfNeeded];
         UIEdgeInsets inset = content.adjustedContentInset;
-        CGFloat bottom = MAX(-inset.top, ceil(content.contentSize.height - content.bounds.size.height + inset.bottom));
-        if (fabs(content.contentOffset.y - bottom) > 0.01) {
+        CGFloat minY = -inset.top;
+        CGFloat bottom = MAX(minY, ceil(content.contentSize.height - content.bounds.size.height + inset.bottom));
+        if (bottom > minY + 1.0 && fabs(content.contentOffset.y - bottom) <= 0.5) {
+            [content setContentOffset:CGPointMake(content.contentOffset.x, bottom - 2.0) animated:NO];
+            [content layoutIfNeeded];
+            [content setContentOffset:CGPointMake(content.contentOffset.x, bottom) animated:NO];
+            [content layoutIfNeeded];
+        } else if (fabs(content.contentOffset.y - bottom) > 0.5) {
             [content setContentOffset:CGPointMake(content.contentOffset.x, bottom) animated:NO];
             [content layoutIfNeeded];
         }

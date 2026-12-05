@@ -3,9 +3,10 @@
 // Merge the native Photos and Videos timelines. Each native controller keeps
 // its own query, cursor objects, adapters and loading lifecycle.
 //
-// The Videos controller is hosted invisibly under Photos, so nothing scrolls
-// it. The pair therefore drives its bottom pagination itself and keeps the
-// two timelines aligned to the same time watermark.
+// The Videos controller is hosted layout-active (alpha = 0.02, behind Photos)
+// so UIKit lays out its cells, computes real contentSize, and fires
+// willDisplayCell: when the pair drives its bottom pagination and aligns both
+// streams to a shared time watermark.
 //
 
 #import "HookHelpers.h"
@@ -60,6 +61,23 @@ static BOOL NativeMediaSectionsHaveCursor(NSArray* sections) {
     return NO;
 }
 
+static NSArray<NSString*>* NativeMediaSignature(NSArray* sections) {
+    NSMutableArray<NSString*>* sig = [NSMutableArray array];
+    for (id section in sections) {
+        if (![section isKindOfClass:[NSArray class]]) continue;
+        for (id item in section) {
+            unsigned long long identifier = NativeMediaStatusID(item);
+            if (identifier) {
+                [sig addObject:[NSString stringWithFormat:@"s:%llu", identifier]];
+            } else if (NativeMediaIsCursorItem(item)) {
+                id model = unwrapDataViewItem(item);
+                [sig addObject:[NSString stringWithFormat:@"c:%@", [model description] ?: @""]];
+            }
+        }
+    }
+    return [sig copy];
+}
+
 static unsigned long long NativeMediaMinStatusID(NSArray* sections, NSUInteger* count) {
     unsigned long long minimum = ULLONG_MAX;
     NSUInteger total = 0;
@@ -97,6 +115,8 @@ static BOOL NativeMediaIsLoading(UIViewController* controller) {
 @property (nonatomic) unsigned long long order;
 @property (nonatomic) NSUInteger source;
 @property (nonatomic) NSUInteger position;
+@property (nonatomic) BOOL isPost;
+@property (nonatomic) BOOL isCursor;
 @end
 @implementation NFBProfileMediaRow
 @end
@@ -106,16 +126,22 @@ static BOOL NativeMediaIsLoading(UIViewController* controller) {
 @property (nonatomic, weak) UIViewController* videos;
 @property (nonatomic, copy) NSArray* photoSections;
 @property (nonatomic, copy) NSArray* videoSections;
+@property (nonatomic) BOOL hasPhotoSections;
+@property (nonatomic) BOOL hasVideoSections;
 @property (nonatomic) BOOL publishing;
 @property (nonatomic) BOOL publishPending;
 // Only Photos' own presentation is guarded; Videos updates are never dropped.
 @property (nonatomic) NSUInteger photosDisplayDepth;
 @property (nonatomic) unsigned long long minPhotoID;
 @property (nonatomic) unsigned long long minVideoID;
+@property (nonatomic, copy) NSArray* lastPhotoSignature;
+@property (nonatomic) NSUInteger photoStallCount;
+@property (nonatomic) BOOL photoExhausted;
 @property (nonatomic, copy) NSArray* lastVideoSignature;
 @property (nonatomic) NSUInteger videoStallCount;
 @property (nonatomic) BOOL videoExhausted;
 @property (nonatomic) NSTimeInterval lastVideoPageTime;
+@property (nonatomic) NSTimeInterval lastVideoExhaustedProbe;
 @property (nonatomic) BOOL catchUpScheduled;
 @property (nonatomic) NSTimeInterval lastRefresh;
 - (NSArray*)mergedSections;
@@ -123,7 +149,9 @@ static BOOL NativeMediaIsLoading(UIViewController* controller) {
 - (void)refreshVideos:(id)sender;
 - (void)scheduleCatchUpAfter:(NSTimeInterval)delay;
 - (void)advanceVideosIfNeeded:(unsigned long long)floorID force:(BOOL)force;
+- (void)notePhotosNearBottom;
 - (void)resetVideoPaging;
+- (void)resetPhotoPaging;
 @end
 
 // Use the source's native adapter, especially for cursor rows: its
@@ -210,9 +238,10 @@ static id NativeMediaWrappedItem(id item, UIViewController* source,
         unsigned long long previousPost = ULLONG_MAX;
         for (NSUInteger position = 0; position < sourceItems.count; position++) {
             id item = sourceItems[position];
+            BOOL isCursor = NativeMediaIsCursorItem(item);
             // The hidden Videos controller owns its cursors; rendering them in
             // the Photos table would bind loaders to the wrong controller.
-            if (sourceIndex == 1 && NativeMediaIsCursorItem(item)) continue;
+            if (sourceIndex == 1 && isCursor) continue;
             unsigned long long statusID = NativeMediaStatusID(item);
             // Preserve every native row, including source-specific media and
             // pagination models. Only a known duplicate post ID is removed.
@@ -228,6 +257,8 @@ static id NativeMediaWrappedItem(id item, UIViewController* source,
                 (previousPost == ULLONG_MAX ? ULLONG_MAX : previousPost - 1);
             row.source = sourceIndex;
             row.position = position;
+            row.isPost = statusID > 0;
+            row.isCursor = isCursor;
             [rows addObject:row];
         }
     }
@@ -240,8 +271,29 @@ static id NativeMediaWrappedItem(id item, UIViewController* source,
         if (a.position == b.position) return NSOrderedSame;
         return a.position < b.position ? NSOrderedAscending : NSOrderedDescending;
     }];
+
+    // Hold back items deeper than the lagging stream's watermark so neither
+    // stream's bottom cursor gets buried mid-list and no time window is skipped.
+    BOOL clampToHorizon = self.hasPhotoSections && self.hasVideoSections &&
+                          self.minPhotoID < ULLONG_MAX && self.minVideoID < ULLONG_MAX &&
+                          !self.photoExhausted && !self.videoExhausted;
+    unsigned long long safeHorizon = clampToHorizon ? MAX(self.minPhotoID, self.minVideoID) : 0;
+
     NSMutableArray* items = [NSMutableArray arrayWithCapacity:rows.count];
-    for (NFBProfileMediaRow* row in rows) [items addObject:row.item];
+    NSMutableArray* cursors = [NSMutableArray array];
+    NSUInteger keptPostCount = 0;
+    for (NFBProfileMediaRow* row in rows) {
+        if (clampToHorizon && row.isCursor) {
+            [cursors addObject:row.item];
+            continue;
+        }
+        if (clampToHorizon && row.order < safeHorizon && keptPostCount >= 8) {
+            continue;
+        }
+        [items addObject:row.item];
+        if (row.isPost) keptPostCount++;
+    }
+    if (cursors.count) [items addObjectsFromArray:cursors];
     return @[[items copy]];
 }
 
@@ -281,6 +333,36 @@ static id NativeMediaWrappedItem(id item, UIViewController* source,
     self.videoStallCount = 0;
 }
 
+- (void)resetPhotoPaging {
+    self.photoExhausted = NO;
+    self.photoStallCount = 0;
+}
+
+- (void)notePhotosNearBottom {
+    UIViewController* photos = self.photos;
+    if (!photos || !self.hasPhotoSections || self.photoExhausted || NativeMediaIsLoading(photos)) return;
+
+    // If Videos already loaded older posts, nudge Photos to load its next page.
+    if (self.hasVideoSections && self.minVideoID < self.minPhotoID) {
+        SEL loadBottom = @selector(loadBottom:);
+        if ([photos respondsToSelector:loadBottom]) {
+            ((void (*)(id, SEL, id))objc_msgSend)(photos, loadBottom, nil);
+        }
+    }
+
+    if (!NativeMediaSectionsHaveCursor(self.photoSections)) {
+        self.photoExhausted = YES;
+        [self schedulePublish];
+        return;
+    }
+
+    self.photoStallCount++;
+    if (self.photoStallCount >= 4) {
+        self.photoExhausted = YES;
+        [self schedulePublish];
+    }
+}
+
 - (void)scheduleCatchUpAfter:(NSTimeInterval)delay {
     if (self.catchUpScheduled || self.videoExhausted) return;
     self.catchUpScheduled = YES;
@@ -299,14 +381,25 @@ static id NativeMediaWrappedItem(id item, UIViewController* source,
 - (void)advanceVideosIfNeeded:(unsigned long long)floorID force:(BOOL)force {
     UIViewController* videos = self.videos;
     UIViewController* photos = self.photos;
-    if (!videos || !photos || self.videoExhausted || NativeMediaIsLoading(videos)) return;
+    if (!videos || !photos || NativeMediaIsLoading(videos)) return;
 
-    BOOL lagging = force || self.minVideoID == ULLONG_MAX ||
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    if (self.videoExhausted) {
+        // Allow periodic re-probing on explicit bottom scroll so transient
+        // network stalls never freeze Videos forever.
+        if (force && now - self.lastVideoExhaustedProbe >= 6.0) {
+            self.lastVideoExhaustedProbe = now;
+            [self resetVideoPaging];
+        } else {
+            return;
+        }
+    }
+
+    BOOL lagging = force || !self.hasVideoSections || self.minVideoID == ULLONG_MAX ||
                    (floorID > 0 && floorID < self.minVideoID) ||
                    (self.minPhotoID < ULLONG_MAX && self.minVideoID > self.minPhotoID);
     if (!lagging) return;
 
-    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
     NSTimeInterval wait = 1.2 - (now - self.lastVideoPageTime);
     if (wait > 0) {
         [self scheduleCatchUpAfter:wait + 0.05];
@@ -314,22 +407,34 @@ static id NativeMediaWrappedItem(id item, UIViewController* source,
     }
     self.lastVideoPageTime = now;
 
-    if (self.videoStallCount >= 12 ||
-        (self.videoStallCount >= 4 && !NativeMediaSectionsHaveCursor(self.videoSections))) {
-        self.videoExhausted = YES;
-        return;
+    if (self.hasVideoSections) {
+        NSUInteger limit = NativeMediaSectionsHaveCursor(self.videoSections) ? 10 : 5;
+        if (self.videoStallCount >= limit) {
+            self.videoExhausted = YES;
+            [self schedulePublish];
+            return;
+        }
+        self.videoStallCount++;
     }
-    self.videoStallCount++;
 
     if (!CGRectIsEmpty(photos.view.bounds)) videos.view.frame = photos.view.bounds;
+    [photos.view sendSubviewToBack:videos.view];
     [videos.view layoutIfNeeded];
     UIScrollView* content = NativeMediaScrollView(videos);
     if (content) {
         [content layoutIfNeeded];
         UIEdgeInsets inset = content.adjustedContentInset;
-        CGFloat bottom = MAX(-inset.top, ceil(content.contentSize.height -
-                                              content.bounds.size.height + inset.bottom));
-        if (fabs(content.contentOffset.y - bottom) > 0.01) {
+        CGFloat minY = -inset.top;
+        CGFloat bottom = MAX(minY, ceil(content.contentSize.height -
+                                        content.bounds.size.height + inset.bottom));
+        if (bottom > minY + 1.0 && fabs(content.contentOffset.y - bottom) <= 0.5) {
+            // Jiggle off and back onto bottom so UITableView re-fires willDisplayCell:
+            // on the bottom cursor cell.
+            [content setContentOffset:CGPointMake(content.contentOffset.x, bottom - 2.0) animated:NO];
+            [content layoutIfNeeded];
+            [content setContentOffset:CGPointMake(content.contentOffset.x, bottom) animated:NO];
+            [content layoutIfNeeded];
+        } else if (fabs(content.contentOffset.y - bottom) > 0.5) {
             [content setContentOffset:CGPointMake(content.contentOffset.x, bottom) animated:NO];
             [content layoutIfNeeded];
         }
@@ -356,15 +461,21 @@ NSArray* BHProfileMediaNativeSections(id controller, NSArray* sections) {
     if (controller == pair.photos) {
         if (pair.publishing || pair.photosDisplayDepth > 0) return sections ?: @[];
         pair.photoSections = sections ?: @[];
+        pair.hasPhotoSections = YES;
         pair.minPhotoID = NativeMediaMinStatusID(pair.photoSections, NULL);
+        NSArray* signature = NativeMediaSignature(pair.photoSections);
+        if (![signature isEqualToArray:pair.lastPhotoSignature]) {
+            pair.lastPhotoSignature = signature;
+            [pair resetPhotoPaging];
+        }
         [pair scheduleCatchUpAfter:1.0];
         return [pair mergedSections];
     }
     // Videos updates are always recorded, even while Photos is presenting.
     pair.videoSections = sections ?: @[];
-    NSUInteger count = 0;
-    pair.minVideoID = NativeMediaMinStatusID(pair.videoSections, &count);
-    NSArray* signature = @[@(pair.minVideoID), @(count)];
+    pair.hasVideoSections = YES;
+    pair.minVideoID = NativeMediaMinStatusID(pair.videoSections, NULL);
+    NSArray* signature = NativeMediaSignature(pair.videoSections);
     if (![signature isEqualToArray:pair.lastVideoSignature]) {
         pair.lastVideoSignature = signature;
         [pair resetVideoPaging];
@@ -410,6 +521,8 @@ static UIViewController* NativeMediaViewController(id (^photosFactory)(void),
     pair.videos = videos;
     pair.photoSections = MediaValue(photos, @selector(sections)) ?: @[];
     pair.videoSections = MediaValue(videos, @selector(sections)) ?: @[];
+    pair.hasPhotoSections = pair.photoSections.count > 0;
+    pair.hasVideoSections = pair.videoSections.count > 0;
     pair.minPhotoID = NativeMediaMinStatusID(pair.photoSections, NULL);
     pair.minVideoID = NativeMediaMinStatusID(pair.videoSections, NULL);
     objc_setAssociatedObject(photos, NativeMediaPairKey, pair, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -422,26 +535,17 @@ static UIViewController* NativeMediaViewController(id (^photosFactory)(void),
     [photos addChildViewController:videos];
     [photos loadViewIfNeeded];
     [videos loadViewIfNeeded];
-    [videos beginAppearanceTransition:YES animated:NO];
     videos.view.frame = photos.view.bounds;
     videos.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    videos.view.hidden = YES;
+    // Keep Videos layout-active (hidden = NO, alpha > 0.01) behind Photos so
+    // UITableView lays out cells, computes contentSize and fires willDisplayCell:.
+    videos.view.hidden = NO;
+    videos.view.alpha = 0.02;
     videos.view.userInteractionEnabled = NO;
     videos.view.accessibilityElementsHidden = YES;
-    [photos.view addSubview:videos.view];
+    [photos.view insertSubview:videos.view atIndex:0];
     [videos didMoveToParentViewController:photos];
-    [videos endAppearanceTransition];
     [pair schedulePublish];
-
-    // If neither controller starts Videos on its own, kick off its first load.
-    __weak NFBProfileMediaPair* weakPair = pair;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        NFBProfileMediaPair* current = weakPair;
-        if (current && current.minVideoID == ULLONG_MAX &&
-            !NativeMediaIsLoading(current.videos)) {
-            [current refreshVideos:nil];
-        }
-    });
     return photos;
 }
 
@@ -576,6 +680,7 @@ static NSArray* ProfileMediaMergedMainEntries(
 - (void)_tfn_dynamic_didPullToLoadTop:(id)sender {
     NFBProfileMediaPair* pair = objc_getAssociatedObject(self, NativeMediaPairKey);
     if (self == pair.photos) {
+        [pair resetPhotoPaging];
         [pair resetVideoPaging];
         [pair refreshVideos:sender];
     }
@@ -584,6 +689,7 @@ static NSArray* ProfileMediaMergedMainEntries(
 - (void)loadTop:(id)sender {
     NFBProfileMediaPair* pair = objc_getAssociatedObject(self, NativeMediaPairKey);
     if (self == pair.photos) {
+        [pair resetPhotoPaging];
         [pair resetVideoPaging];
         [pair refreshVideos:sender];
     }
@@ -594,10 +700,27 @@ static NSArray* ProfileMediaMergedMainEntries(
     if (self == pair.photos) [pair advanceVideosIfNeeded:0 force:YES];
     %orig;
 }
+- (void)viewDidLayoutSubviews {
+    %orig;
+    NFBProfileMediaPair* pair = objc_getAssociatedObject(self, NativeMediaPairKey);
+    if (self == pair.photos && pair.videos && !CGRectIsEmpty(self.view.bounds)) {
+        pair.videos.view.frame = self.view.bounds;
+        [self.view sendSubviewToBack:pair.videos.view];
+    }
+}
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     NFBProfileMediaPair* pair = objc_getAssociatedObject(self, NativeMediaPairKey);
-    if (self == pair.photos && pair.minVideoID == ULLONG_MAX) [pair refreshVideos:nil];
+    if (self == pair.photos) {
+        __weak NFBProfileMediaPair* weakPair = pair;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            NFBProfileMediaPair* current = weakPair;
+            if (current && !current.hasVideoSections && !NativeMediaIsLoading(current.videos)) {
+                [current refreshVideos:nil];
+            }
+        });
+    }
 }
 - (void)scrollViewDidScroll:(UIScrollView*)scrollView {
     %orig;
@@ -618,6 +741,7 @@ static NSArray* ProfileMediaMergedMainEntries(
         }
         if (minimum != ULLONG_MAX) floorID = minimum;
     }
+    if (nearBottom) [pair notePhotosNearBottom];
     [pair advanceVideosIfNeeded:floorID force:nearBottom];
 }
 %end
