@@ -1,123 +1,134 @@
 {
-  "name": "NeoFreeBird X · Xitaoyou",
-  "identifier": "io.github.xitaoyou.neofreebird.x",
-  "iconURL": "https://raw.githubusercontent.com/Xitaoyou/app/271467c147f5d5bd83c7254fa82041b85d154ede/resources/x_icon_rounded.png",
-  "apps": [
-    {
-      "name": "NeoFreeBird X",
-      "bundleIdentifier": "com.atebits.Tweetie2",
-      "developerName": "Xitaoyou / NeoFreeBird contributors",
-      "localizedDescription": "X 12.42.1 的 NeoFreeBird 侧载版，包含统一 Media 标签与 Google Drive 云收藏。Google Drive 集成当前限已获授权的测试账号。",
-      "iconURL": "https://raw.githubusercontent.com/Xitaoyou/app/271467c147f5d5bd83c7254fa82041b85d154ede/resources/x_icon_rounded.png",
-      "versions": [
-        {
-          "version": "12.42.1",
-          "buildVersion": "11",
-          "date": "2026-12-05T16:44:21Z",
-          "downloadURL": "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r11/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build11.ipa",
-          "size": 281748440,
-          "minOSVersion": "15.0",
-          "localizedDescription": "修复主页 Media 漏页。Photos 与 Videos 独立加载，混合帖子只显示一次并优先使用附件更完整的版本。"
-        },
-        {
-          "version": "12.42.1",
-          "buildVersion": "10",
-          "date": "2026-12-05T10:46:36Z",
-          "downloadURL": "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r10/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build10.ipa",
-          "size": 281747543,
-          "minOSVersion": "15.0",
-          "localizedDescription": "修复合并 Media 漏媒体（保持视频流可布局并主动滚底/双路节流翻页、全量展示已加载媒体、修复生命周期与重入丢包）；滑视频界面分享/更多菜单新增 Google Drive 云收藏入口；修复按音量＋解除当前单条视频静音；加固 Google Drive 主页归档扫描（防提前到尾与嵌套模型兼容）。"
-        },
-        {
-          "version": "12.42.1",
-          "buildVersion": "9",
-          "date": "2026-12-03T16:50:25Z",
-          "downloadURL": "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r9/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build9.ipa",
-          "size": 281737248,
-          "minOSVersion": "15.0",
-          "localizedDescription": "修复合并 Media 漏视频（主动驱动视频翻页与水位对齐、修复重入丢包与生命周期）；修复 Google Drive 云收藏主页扫描提前结束、HLS 清晰度锁死与音轨丢失，新增目录缓存、Token 刷新合并、后台保护与画廊实时刷新。"
-        },
-        {
-          "version": "12.42.1",
-          "buildVersion": "8",
-          "date": "2026-11-30T19:40:00Z",
-          "downloadURL": "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r8/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build8.ipa",
-          "size": 281726788,
-          "minOSVersion": "15.0",
-          "localizedDescription": "全屏视频默认逐条静音，按音量＋或点扬声器开启当前视频的声音。"
-        },
-        {
-          "version": "12.42.1",
-          "buildVersion": "7",
-          "date": "2026-11-30T19:15:30Z",
-          "downloadURL": "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r7/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build7.ipa",
-          "size": 281724450,
-          "minOSVersion": "15.0",
-          "localizedDescription": "新增「打开视频时默认静音」开关，位于 NeoFreeBird 媒体设置。"
-        },
-        {
-          "version": "12.42.1",
-          "buildVersion": "6",
-          "date": "2026-11-23T23:12:07Z",
-          "downloadURL": "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r6/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build6.ipa",
-          "size": 281723364,
-          "minOSVersion": "15.0",
-          "localizedDescription": "修复主页归档一路分页超时后另一路一直等待的问题。视频优先保存 X 提供的高分辨率、高码率版本。"
-        },
-        {
-          "version": "12.42.1",
-          "buildVersion": "5",
-          "date": "2026-11-23T22:38:18Z",
-          "downloadURL": "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r5/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build5.ipa",
-          "size": 281716680,
-          "minOSVersion": "15.0",
-          "localizedDescription": "单帖收藏和一键归档均保存 X 提供的原始尺寸图片。原图不可用时会显示失败，可重试。"
-        },
-        {
-          "version": "12.42.1",
-          "buildVersion": "4",
-          "date": "2026-11-23T22:26:53Z",
-          "downloadURL": "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r4/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build4.ipa",
-          "size": 281710226,
-          "minOSVersion": "15.0",
-          "localizedDescription": "云收藏长按直接进入多选。可批量删除帖子或整个博主的收藏，也可将对应 Drive 归档移到回收站。"
-        },
-        {
-          "version": "12.42.1",
-          "buildVersion": "3",
-          "date": "2026-11-23T22:07:58Z",
-          "downloadURL": "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r3/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build3.ipa",
-          "size": 281692669,
-          "minOSVersion": "15.0",
-          "localizedDescription": "云收藏新增删除选项，可仅移除本机记录，或同时把该帖归档文件移到 Google Drive 回收站。"
-        },
-        {
-          "version": "12.42.1",
-          "buildVersion": "2",
-          "date": "2026-11-23T18:51:29Z",
-          "downloadURL": "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r2/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build2.ipa",
-          "size": 281683293,
-          "minOSVersion": "15.0",
-          "localizedDescription": "云收藏按博主浏览，支持帖子详情和 Drive 媒体缩略图。新文件名包含发帖时间、正文和作者，能完整写入文件名的媒体帖省去 TXT。"
-        },
-        {
-          "version": "12.42.1",
-          "date": "2026-11-22T18:06:35Z",
-          "downloadURL": "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r1/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1.ipa",
-          "size": 281661355,
-          "minOSVersion": "15.0",
-          "localizedDescription": "统一 Media 标签。修复云收藏链接更新、下载恢复和批量归档的完成统计。"
-        },
-        {
-          "version": "10.79.2",
-          "date": "2026-11-23T12:19:05Z",
-          "downloadURL": "https://github.com/Xitaoyou/app/releases/download/legacy-x-10.79.2-nfb-7.3.1-r1/NeoFreeBird-Legacy-sideloaded_7.3.1_10.79.2.ipa",
-          "size": 163888342,
-          "minOSVersion": "15.0",
-          "localizedDescription": "旧版兼容版。移植 NeoFreeBird 7.3.1 核心功能，使用 X 10.79.2 原生 Media。"
-        }
-      ]
-    }
-  ],
-  "news": []
+    "name":  "NeoFreeBird X · Xitaoyou",
+    "identifier":  "io.github.xitaoyou.neofreebird.x",
+    "iconURL":  "https://raw.githubusercontent.com/Xitaoyou/app/271467c147f5d5bd83c7254fa82041b85d154ede/resources/x_icon_rounded.png",
+    "apps":  [
+                 {
+                     "name":  "NeoFreeBird X",
+                     "bundleIdentifier":  "com.atebits.Tweetie2",
+                     "developerName":  "Xitaoyou / NeoFreeBird contributors",
+                     "localizedDescription":  "X 12.42.1 的 NeoFreeBird 侧载版，包含统一 Media 标签与 Google Drive 云收藏。Google Drive 集成当前限已获授权的测试账号。",
+                     "iconURL":  "https://raw.githubusercontent.com/Xitaoyou/app/271467c147f5d5bd83c7254fa82041b85d154ede/resources/x_icon_rounded.png",
+                     "versions":  [
+                                      {
+                                          "version":  "12.42.1",
+                                          "buildVersion":  "11",
+                                          "date":  "2026-12-05T18:11:25Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r11/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build11.ipa",
+                                          "size":  281753112,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "彻底修复合并 Media 跨时间跳跃漏帖（实现双向归并水位线：不越过落后一路已加载的边界、瓶颈流原生底部分页游标置底、视频流保持可布局并自动滚底翻页，消除如 11/19 直接跳到 10/7 月漏掉中间帖子的问题）。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
+                                          "buildVersion":  "11",
+                                          "date":  "2026-12-05T16:44:21Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r11/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build11.ipa",
+                                          "size":  281748440,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "修复主页 Media 漏页。Photos 与 Videos 独立加载，混合帖子只显示一次并优先使用附件更完整的版本。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
+                                          "buildVersion":  "10",
+                                          "date":  "2026-12-05T10:46:36Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r10/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build10.ipa",
+                                          "size":  281747543,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "修复合并 Media 漏媒体（保持视频流可布局并主动滚底/双路节流翻页、全量展示已加载媒体、修复生命周期与重入丢包）；滑视频界面分享/更多菜单新增 Google Drive 云收藏入口；修复按音量＋解除当前单条视频静音；加固 Google Drive 主页归档扫描（防提前到尾与嵌套模型兼容）。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
+                                          "buildVersion":  "9",
+                                          "date":  "2026-12-03T16:50:25Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r9/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build9.ipa",
+                                          "size":  281737248,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "修复合并 Media 漏视频（主动驱动视频翻页与水位对齐、修复重入丢包与生命周期）；修复 Google Drive 云收藏主页扫描提前结束、HLS 清晰度锁死与音轨丢失，新增目录缓存、Token 刷新合并、后台保护与画廊实时刷新。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
+                                          "buildVersion":  "8",
+                                          "date":  "2026-11-30T19:40:00Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r8/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build8.ipa",
+                                          "size":  281726788,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "全屏视频默认逐条静音，按音量＋或点扬声器开启当前视频的声音。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
+                                          "buildVersion":  "7",
+                                          "date":  "2026-11-30T19:15:30Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r7/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build7.ipa",
+                                          "size":  281724450,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "新增「打开视频时默认静音」开关，位于 NeoFreeBird 媒体设置。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
+                                          "buildVersion":  "6",
+                                          "date":  "2026-11-23T23:12:07Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r6/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build6.ipa",
+                                          "size":  281723364,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "修复主页归档一路分页超时后另一路一直等待的问题。视频优先保存 X 提供的高分辨率、高码率版本。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
+                                          "buildVersion":  "5",
+                                          "date":  "2026-11-23T22:38:18Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r5/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build5.ipa",
+                                          "size":  281716680,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "单帖收藏和一键归档均保存 X 提供的原始尺寸图片。原图不可用时会显示失败，可重试。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
+                                          "buildVersion":  "4",
+                                          "date":  "2026-11-23T22:26:53Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r4/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build4.ipa",
+                                          "size":  281710226,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "云收藏长按直接进入多选。可批量删除帖子或整个博主的收藏，也可将对应 Drive 归档移到回收站。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
+                                          "buildVersion":  "3",
+                                          "date":  "2026-11-23T22:07:58Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r3/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build3.ipa",
+                                          "size":  281692669,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "云收藏新增删除选项，可仅移除本机记录，或同时把该帖归档文件移到 Google Drive 回收站。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
+                                          "buildVersion":  "2",
+                                          "date":  "2026-11-23T18:51:29Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r2/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build2.ipa",
+                                          "size":  281683293,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "云收藏按博主浏览，支持帖子详情和 Drive 媒体缩略图。新文件名包含发帖时间、正文和作者，能完整写入文件名的媒体帖省去 TXT。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
+                                          "date":  "2026-11-22T18:06:35Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r1/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1.ipa",
+                                          "size":  281661355,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "统一 Media 标签。修复云收藏链接更新、下载恢复和批量归档的完成统计。"
+                                      },
+                                      {
+                                          "version":  "10.79.2",
+                                          "date":  "2026-11-23T12:19:05Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/legacy-x-10.79.2-nfb-7.3.1-r1/NeoFreeBird-Legacy-sideloaded_7.3.1_10.79.2.ipa",
+                                          "size":  163888342,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "旧版兼容版。移植 NeoFreeBird 7.3.1 核心功能，使用 X 10.79.2 原生 Media。"
+                                      }
+                                  ]
+                 }
+             ],
+    "news":  [
+
+             ]
 }
