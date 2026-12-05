@@ -12,6 +12,15 @@
                      "versions":  [
                                       {
                                           "version":  "12.42.1",
+                                          "buildVersion":  "10",
+                                          "date":  "2026-12-05T10:46:36Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r10/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build10.ipa",
+                                          "size":  281747543,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "修复合并 Media 漏媒体（保持视频流可布局并主动滚底/双路节流翻页、全量展示已加载媒体、修复生命周期与重入丢包）；滑视频界面分享/更多菜单新增 Google Drive 云收藏入口；修复按音量＋解除当前单条视频静音；加固 Google Drive 主页归档扫描（防提前到尾与嵌套模型兼容）。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
                                           "buildVersion":  "9",
                                           "date":  "2026-12-03T16:50:25Z",
                                           "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r9/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build9.ipa",
