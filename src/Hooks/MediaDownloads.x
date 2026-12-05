@@ -382,6 +382,108 @@ static void SetVoiceDownloadLongPressRecognizer(UIView* view,
 
 // MARK: - Post sharing
 
+static id NFBResolveArchivableStatusDepth(id candidate, NSUInteger depth) {
+    if (!candidate || depth > 2) return nil;
+    id model = unwrapDataViewItem(candidate);
+    if (!model) return nil;
+    if ([model respondsToSelector:@selector(statusID)] &&
+        ([model respondsToSelector:@selector(fromUser)] ||
+         [model respondsToSelector:@selector(author)] ||
+         [model respondsToSelector:@selector(fromUserID)])) {
+        return model;
+    }
+    for (NSString* key in @[@"status", @"statusViewModel", @"representedStatus",
+                            @"viewModel", @"tweet", @"model", @"item"]) {
+        SEL sel = NSSelectorFromString(key);
+        if ([model respondsToSelector:sel]) {
+            id nested = ((id (*)(id, SEL))objc_msgSend)(model, sel);
+            id resolved = NFBResolveArchivableStatusDepth(nested, depth + 1);
+            if (resolved) return resolved;
+        }
+    }
+    return nil;
+}
+
+static id NFBResolveArchivableStatus(id candidate) {
+    return NFBResolveArchivableStatusDepth(candidate, 0);
+}
+
+static UIViewController* NFBImmersiveControllerFrom(UIViewController* vc) {
+    Class v1 = objc_getClass("T1ImmersiveViewController");
+    Class v2 = objc_getClass("T1ImmersiveViewControllerV2");
+    UIViewController* current = vc;
+    while (current) {
+        if ((v1 && [current isKindOfClass:v1]) || (v2 && [current isKindOfClass:v2])) {
+            return current;
+        }
+        current = current.parentViewController;
+    }
+    return nil;
+}
+
+static id NFBResolveImmersiveStatus(UIViewController* vc) {
+    UIViewController* immersive = NFBImmersiveControllerFrom(vc);
+    if (!immersive) return nil;
+    id resolved = NFBResolveArchivableStatus(immersive);
+    if (resolved) return resolved;
+    SEL cardSel = @selector(getCurrentCardView);
+    if ([immersive respondsToSelector:cardSel]) {
+        id card = ((id (*)(id, SEL))objc_msgSend)(immersive, cardSel);
+        resolved = NFBResolveArchivableStatus(card);
+        if (resolved) return resolved;
+        for (const char* ivarName in (const char*[]){"viewModel", "statusViewModel", "status", "tweet", NULL}) {
+            if (!ivarName) break;
+            id ivarVal = nfb_objectIvar(card, ivarName);
+            resolved = NFBResolveArchivableStatus(ivarVal);
+            if (resolved) return resolved;
+        }
+    }
+    for (NSString* key in @[@"currentStatus", @"currentCardViewModel", @"currentStatusViewModel"]) {
+        SEL sel = NSSelectorFromString(key);
+        if ([immersive respondsToSelector:sel]) {
+            id val = ((id (*)(id, SEL))objc_msgSend)(immersive, sel);
+            resolved = NFBResolveArchivableStatus(val);
+            if (resolved) return resolved;
+        }
+    }
+    return nil;
+}
+
+static NSArray* NFBInjectDriveActionIfNeeded(NSArray* items, id targetStatus, UIViewController* presenter) {
+    if (!targetStatus || !%c(TFNActionItem)) return items;
+    for (id existing in items) {
+        if ([existing respondsToSelector:@selector(title)]) {
+            NSString* title = ((id (*)(id, SEL))objc_msgSend)(existing, @selector(title));
+            if ([title isKindOfClass:NSString.class] && [title containsString:@"Drive"]) return items;
+        }
+    }
+    __weak UIViewController* weakPresenter = presenter;
+    TFNActionItem* archiveItem = [%c(TFNActionItem)
+        actionItemWithTitle:@"收藏到 Google Drive" imageName:@"bookmark_stroke" action:^{
+            dispatch_async(dispatch_get_main_queue(), ^{
+                UIViewController* controller = weakPresenter;
+                if (!controller.viewIfLoaded.window) controller = topMostController();
+                if (!controller.viewIfLoaded.window) return;
+                void (^presentArchive)(void) = ^{
+                    UIViewController* host = controller.viewIfLoaded.window ? controller : topMostController();
+                    if (host.viewIfLoaded.window && !host.presentedViewController) {
+                        NFBArchivePost(host, targetStatus);
+                    }
+                };
+                UIViewController* shown = controller.presentedViewController;
+                if (!shown) {
+                    presentArchive();
+                } else {
+                    [shown dismissViewControllerAnimated:YES completion:presentArchive];
+                }
+            });
+        }];
+    if (!archiveItem) return items;
+    NSMutableArray* mutable = items ? [items mutableCopy] : [NSMutableArray array];
+    [mutable insertObject:archiveItem atIndex:mutable.count ? mutable.count - 1 : 0];
+    return [mutable copy];
+}
+
 // The recipient tray uses this action list for the buttons along its bottom edge.
 %group NFBPostShareTray
 %hook UIViewController
@@ -389,19 +491,23 @@ static void SetVoiceDownloadLongPressRecognizer(UIView* view,
                                               account:(id)account
                                           actionItems:(id)actionItems {
     NSArray* original = %orig;
-    if (![shareable respondsToSelector:@selector(statusID)] ||
-        ![shareable respondsToSelector:@selector(fromUser)] ||
-        (original && ![original isKindOfClass:NSArray.class])) return original;
+    if (original && ![original isKindOfClass:NSArray.class]) return original;
+    id targetStatus = NFBResolveArchivableStatus(shareable) ?:
+                      NFBResolveImmersiveStatus(self) ?:
+                      NFBResolveImmersiveStatus(topMostController());
+    if (!targetStatus) return original;
 
     __weak UIViewController* presenter = self;
     TFNActionItem* archive = [%c(TFNActionItem)
         actionItemWithTitle:@"收藏到 Drive" imageName:@"bookmark_stroke" action:^{
             dispatch_async(dispatch_get_main_queue(), ^{
                 UIViewController* controller = presenter;
+                if (!controller.viewIfLoaded.window) controller = topMostController();
                 if (!controller.viewIfLoaded.window) return;
                 void (^afterDismissal)(void) = ^{
-                    if (controller.viewIfLoaded.window && !controller.presentedViewController) {
-                        NFBArchivePost(controller, shareable);
+                    UIViewController* host = controller.viewIfLoaded.window ? controller : topMostController();
+                    if (host.viewIfLoaded.window && !host.presentedViewController) {
+                        NFBArchivePost(host, targetStatus);
                     }
                 };
 
@@ -414,13 +520,7 @@ static void SetVoiceDownloadLongPressRecognizer(UIView* view,
                             dispatch_async(dispatch_get_main_queue(), afterDismissal);
                         }];
                 } else {
-                    UIViewController* content = [shown isKindOfClass:UINavigationController.class]
-                        ? [(UINavigationController*)shown topViewController] : shown;
-                    Class sheet = objc_getClass("_TtC10ShareSheet24ShareSheetViewController");
-                    Class tray = objc_getClass("_TtC10ShareSheet35ShareSheetTrayContentViewController");
-                    if ([content isKindOfClass:sheet] || [content isKindOfClass:tray]) {
-                        [shown dismissViewControllerAnimated:YES completion:afterDismissal];
-                    }
+                    [shown dismissViewControllerAnimated:YES completion:afterDismissal];
                 }
             });
         }];
@@ -431,6 +531,23 @@ static void SetVoiceDownloadLongPressRecognizer(UIView* view,
     return [items copy];
 }
 %end
+%end
+
+%hook TFNMenuSheetViewController
+- (instancetype)initWithTitle:(id)title actionItems:(NSArray*)actionItems {
+    id target = NFBResolveImmersiveStatus(topMostController());
+    if (target) {
+        actionItems = NFBInjectDriveActionIfNeeded(actionItems, target, topMostController());
+    }
+    return %orig(title, actionItems);
+}
+- (instancetype)initWithActionItems:(NSArray*)actionItems {
+    id target = NFBResolveImmersiveStatus(topMostController());
+    if (target) {
+        actionItems = NFBInjectDriveActionIfNeeded(actionItems, target, topMostController());
+    }
+    return %orig(actionItems);
+}
 %end
 
 // _t1_actionItemsForStatus:... is a category method on UIViewController, so the
@@ -446,13 +563,19 @@ static void SetVoiceDownloadLongPressRecognizer(UIView* view,
                            doneBlock:(__unsafe_unretained id)doneBlock {
     NSArray* origItems = %orig;
 
-    if (status && [status respondsToSelector:@selector(statusID)] && %c(TFNActionItem)) {
-        id archiveStatus = status;
+    id archiveStatus = NFBResolveArchivableStatus(status) ?:
+                       NFBResolveArchivableStatus(shareableEntity) ?:
+                       NFBResolveImmersiveStatus(self) ?:
+                       NFBResolveImmersiveStatus(topMostController());
+    if (archiveStatus && %c(TFNActionItem)) {
         __weak UIViewController* presenter = self;
         TFNActionItem* archiveItem = [%c(TFNActionItem)
             actionItemWithTitle:@"收藏到 Google Drive" imageName:@"bookmark_stroke" action:^{
-                UIViewController* controller = presenter;
-                if (controller) dispatch_async(dispatch_get_main_queue(), ^{ NFBArchivePost(controller, archiveStatus); });
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    UIViewController* controller = presenter;
+                    if (!controller.viewIfLoaded.window) controller = topMostController();
+                    if (controller.viewIfLoaded.window) NFBArchivePost(controller, archiveStatus);
+                });
             }];
         if (archiveItem) {
             NSMutableArray* items = origItems ? [origItems mutableCopy] : [NSMutableArray array];

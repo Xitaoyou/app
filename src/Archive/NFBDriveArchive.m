@@ -1685,9 +1685,18 @@ void NFBArchiveCaptureSections(id controller, NSArray *sections) {
                 continue;
             }
             NSNumber *identifier = IntegerValue(model, @"statusID");
+            if (identifier.longLongValue <= 0) {
+                id inner = ObjectValue(model, @"status");
+                NSNumber *innerID = IntegerValue(inner, @"statusID");
+                if (innerID.longLongValue > 0) {
+                    model = inner;
+                    identifier = innerID;
+                }
+            }
             NSString *postID = identifier.longLongValue > 0 ? identifier.stringValue : nil;
             BOOL status = (statusClass && [model isKindOfClass:statusClass]) ||
-                          (statusAdapterClass && [model isKindOfClass:statusAdapterClass]);
+                          (statusAdapterClass && [model isKindOfClass:statusAdapterClass]) ||
+                          (postID.length > 0 && ObjectValue(model, @"entities") != nil);
             if (!status || !postID.length) {
                 if (!initialized || IsArchiveTimelineDecoration(model)) continue;
                 NSString *entry = StringValue(model, @[@"entryID"]);

@@ -461,20 +461,36 @@ NSArray* BHProfileMediaNativeSections(id controller, NSArray* sections) {
     if (controller == pair.photos) {
         if (pair.publishing || pair.photosDisplayDepth > 0) return sections ?: @[];
         pair.photoSections = sections ?: @[];
-        pair.hasPhotoSections = YES;
         pair.minPhotoID = NativeMediaMinStatusID(pair.photoSections, NULL);
+        BOOL photoHasCursor = NativeMediaSectionsHaveCursor(pair.photoSections);
+        if (pair.minPhotoID < ULLONG_MAX || photoHasCursor) pair.hasPhotoSections = YES;
         NSArray* signature = NativeMediaSignature(pair.photoSections);
         if (![signature isEqualToArray:pair.lastPhotoSignature]) {
             pair.lastPhotoSignature = signature;
             [pair resetPhotoPaging];
+        }
+        if (pair.hasPhotoSections && !photoHasCursor && !pair.photoExhausted) {
+            __weak NFBProfileMediaPair* weakPair = pair;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                NFBProfileMediaPair* current = weakPair;
+                if (current && current.hasPhotoSections && !current.photoExhausted &&
+                    !NativeMediaSectionsHaveCursor(current.photoSections) &&
+                    !NativeMediaIsLoading(current.photos)) {
+                    current.photoExhausted = YES;
+                    [current schedulePublish];
+                }
+            });
         }
         [pair scheduleCatchUpAfter:1.0];
         return [pair mergedSections];
     }
     // Videos updates are always recorded, even while Photos is presenting.
     pair.videoSections = sections ?: @[];
-    pair.hasVideoSections = YES;
     pair.minVideoID = NativeMediaMinStatusID(pair.videoSections, NULL);
+    if (pair.minVideoID < ULLONG_MAX || NativeMediaSectionsHaveCursor(pair.videoSections)) {
+        pair.hasVideoSections = YES;
+    }
     NSArray* signature = NativeMediaSignature(pair.videoSections);
     if (![signature isEqualToArray:pair.lastVideoSignature]) {
         pair.lastVideoSignature = signature;
@@ -521,10 +537,10 @@ static UIViewController* NativeMediaViewController(id (^photosFactory)(void),
     pair.videos = videos;
     pair.photoSections = MediaValue(photos, @selector(sections)) ?: @[];
     pair.videoSections = MediaValue(videos, @selector(sections)) ?: @[];
-    pair.hasPhotoSections = pair.photoSections.count > 0;
-    pair.hasVideoSections = pair.videoSections.count > 0;
     pair.minPhotoID = NativeMediaMinStatusID(pair.photoSections, NULL);
     pair.minVideoID = NativeMediaMinStatusID(pair.videoSections, NULL);
+    pair.hasPhotoSections = pair.minPhotoID < ULLONG_MAX || NativeMediaSectionsHaveCursor(pair.photoSections);
+    pair.hasVideoSections = pair.minVideoID < ULLONG_MAX || NativeMediaSectionsHaveCursor(pair.videoSections);
     objc_setAssociatedObject(photos, NativeMediaPairKey, pair, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(videos, NativeMediaPairKey, pair, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
