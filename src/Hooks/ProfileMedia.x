@@ -778,15 +778,6 @@ static NSArray* ProfileMediaMergedMainEntries(
     %orig;
 }
 
-- (void)viewDidLayoutSubviews {
-    %orig;
-    NFBProfileMediaPair* pair = objc_getAssociatedObject(self, NativeMediaPairKey);
-    if (self == pair.photos && pair.videos && !CGRectIsEmpty(self.view.bounds)) {
-        pair.videos.view.frame = self.view.bounds;
-        [self.view sendSubviewToBack:pair.videos.view];
-    }
-}
-
 - (void)scrollViewDidScroll:(UIScrollView*)scrollView {
     %orig;
     NFBProfileMediaPair* pair = objc_getAssociatedObject(self, NativeMediaPairKey);
@@ -817,6 +808,14 @@ static NSArray* ProfileMediaMergedMainEntries(
 %end
 
 %hook TFNDataViewController
+- (void)viewDidLayoutSubviews {
+    %orig;
+    NFBProfileMediaPair* pair = objc_getAssociatedObject(self, NativeMediaPairKey);
+    if (self == pair.photos && pair.videos && !CGRectIsEmpty(self.view.bounds)) {
+        pair.videos.view.frame = self.view.bounds;
+        [self.view sendSubviewToBack:pair.videos.view];
+    }
+}
 - (void)_tfn_dynamic_didPullToLoadTop:(id)sender {
     NFBProfileMediaPair* pair = objc_getAssociatedObject(self, NativeMediaPairKey);
     if (self == pair.photos) [pair refreshVideos:sender];
