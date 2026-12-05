@@ -118,8 +118,21 @@ static long long VideoPixels(NSString *url) {
     return size.count == 2 ? [size[0] longLongValue] * [size[1] longLongValue] : 0;
 }
 
+static id UnderlyingStatus(id status) {
+    if (!status) return nil;
+    if (ObjectValue(status, @"entities")) return status;
+    id inner = ObjectValue(status, @"status");
+    if (inner) return inner;
+    Class statusItemClass = objc_getClass("URTTimelineStatusItemViewModel");
+    if (statusItemClass && [status isKindOfClass:statusItemClass]) {
+        Ivar statusIvar = class_getInstanceVariable(statusItemClass, "status");
+        if (statusIvar) return object_getIvar(status, statusIvar);
+    }
+    return nil;
+}
+
 static NSArray *MediaFiles(id status) {
-    id entities = ObjectValue(status, @"entities");
+    id entities = ObjectValue(status, @"entities") ?: ObjectValue(UnderlyingStatus(status), @"entities");
     NSArray *media = ObjectValue(entities, @"media");
     if (!entities || ![entities respondsToSelector:@selector(media)] ||
         (media && ![media isKindOfClass:NSArray.class])) return nil;
@@ -170,17 +183,24 @@ static NSArray *MediaFiles(id status) {
 
 static NSDictionary *Snapshot(id status) {
     if ([IntegerValue(status, @"isRetweet") boolValue]) return nil;
-    id author = ObjectValue(status, @"fromUser") ?: ObjectValue(status, @"author");
+    id inner = UnderlyingStatus(status);
+    id author = ObjectValue(status, @"fromUser") ?: ObjectValue(status, @"author") ?:
+                ObjectValue(inner, @"fromUser") ?: ObjectValue(inner, @"author");
     NSNumber *protected = IntegerValue(author, @"protectedUser") ?:
-                          IntegerValue(status, @"isFromUserProtected") ?: IntegerValue(author, @"isProtected");
-    NSNumber *authorID = IntegerValue(author, @"userID") ?: IntegerValue(status, @"fromUserID");
-    NSNumber *postID = IntegerValue(status, @"statusID");
-    NSString *handle = StringValue(author, @[@"username", @"screenName"]) ?: StringValue(status, @[@"fromUserName"]);
+                          IntegerValue(status, @"isFromUserProtected") ?: IntegerValue(author, @"isProtected") ?:
+                          IntegerValue(inner, @"isFromUserProtected");
+    NSNumber *authorID = IntegerValue(author, @"userID") ?: IntegerValue(status, @"fromUserID") ?:
+                         IntegerValue(inner, @"fromUserID");
+    NSNumber *postID = IntegerValue(status, @"statusID") ?: IntegerValue(inner, @"statusID");
+    NSString *handle = StringValue(author, @[@"username", @"screenName"]) ?:
+                       StringValue(status, @[@"fromUserName"]) ?: StringValue(inner, @[@"fromUserName"]);
     NSString *name = StringValue(status, @[@"fromUserFullName"]) ?:
+                     StringValue(inner, @[@"fromUserFullName"]) ?:
                      StringValue(author, @[@"displayFullName", @"fullName", @"name"]) ?: handle;
-    id note = ObjectValue(status, @"noteTweet");
+    id note = ObjectValue(status, @"noteTweet") ?: ObjectValue(inner, @"noteTweet");
     NSString *body = (note ? StringValue(note, @[@"text", @"fullText"]) : nil) ?:
-                     StringValue(status, @[@"originalText", @"fullText", @"text"]);
+                     StringValue(status, @[@"originalText", @"fullText", @"text"]) ?:
+                     StringValue(inner, @[@"originalText", @"fullText", @"text"]);
     if (!protected || protected.boolValue || authorID.longLongValue <= 0 || postID.longLongValue <= 0 ||
         !handle.length || !body) return nil;
     handle = [handle stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"@"]];

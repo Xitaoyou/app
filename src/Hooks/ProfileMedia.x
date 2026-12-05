@@ -116,6 +116,7 @@ static UIScrollView* NativeMediaScrollView(UIViewController* controller) {
 @property (nonatomic) NSUInteger attempts;
 @property (nonatomic) NSUInteger displayDepth;
 @property (nonatomic) NSTimeInterval nextAttempt;
+@property (nonatomic) NSTimeInterval nextExhaustedProbe;
 - (void)captureSections:(NSArray*)sections;
 - (BOOL)isDoneWithController:(UIViewController*)controller;
 @end
@@ -135,14 +136,15 @@ static UIScrollView* NativeMediaScrollView(UIViewController* controller) {
             break;
         }
     }
-    unsigned long long oldest = 0;
+    NSMutableArray<NSNumber*>* postIDs = [NSMutableArray array];
     BOOL foundBottomCursor = NO;
+    BOOL foundEmptyMessage = NO;
     Class errorClass = objc_getClass("URTTimelineCursorErrorViewModel");
     for (NSUInteger i = 0; i < items.count; i++) {
         id item = items[i];
         unsigned long long post = NativeMediaStatusID(item);
         if (post) {
-            if (!oldest || post < oldest) oldest = post;
+            [postIDs addObject:@(post)];
             [signature addObject:@(post)];
         } else if (NativeMediaIsCursorItem(item)) {
             if (!NativeMediaIsTopCursor(item, i, firstPostPos)) foundBottomCursor = YES;
@@ -150,11 +152,21 @@ static UIScrollView* NativeMediaScrollView(UIViewController* controller) {
             id cursorIdentity = (errorClass && [model isKindOfClass:errorClass])
                 ? MediaValue(model, @selector(entryID)) : [model description];
             [signature addObject:cursorIdentity ?: NSStringFromClass([model class])];
+        } else if (NativeMediaIsEmptyMessage(item)) {
+            foundEmptyMessage = YES;
         }
+    }
+    // Exclude an out-of-order pinned tweet at index 0 from the merge horizon.
+    NSUInteger startIdx = (postIDs.count >= 2 &&
+                           postIDs[0].unsignedLongLongValue < postIDs[1].unsignedLongLongValue) ? 1 : 0;
+    unsigned long long oldest = 0;
+    for (NSUInteger i = startIdx; i < postIDs.count; i++) {
+        unsigned long long post = postIDs[i].unsignedLongLongValue;
+        if (!oldest || post < oldest) oldest = post;
     }
     self.oldestPost = oldest;
     self.hasBottomCursor = foundBottomCursor;
-    if (oldest > 0 || foundBottomCursor) self.hasSections = YES;
+    if (oldest > 0 || foundBottomCursor || foundEmptyMessage) self.hasSections = YES;
     if (![self.pageSignature isEqualToArray:signature]) {
         self.pageSignature = signature;
         self.attempts = 0;
@@ -412,13 +424,18 @@ static id NativeMediaWrappedItem(id item, UIViewController* source,
     UIViewController* photos = self.photos;
     if (!self.visible || !photos.viewIfLoaded.window ||
         UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
-    id table = MediaValue(photos, @selector(tableViewIfLoaded));
-    if (![table isKindOfClass:UITableView.class]) return;
+    UIScrollView* presentation = NativeMediaScrollView(photos);
+    if (!presentation) return;
 
-    UITableView* presentation = table;
     NSArray* sections = MediaValue(photos, @selector(sections));
     NSIndexPath* lastVisible = nil;
-    for (NSIndexPath* visibleRow in presentation.indexPathsForVisibleRows) {
+    NSArray<NSIndexPath*>* visiblePaths = nil;
+    if ([presentation isKindOfClass:[UITableView class]]) {
+        visiblePaths = [(UITableView*)presentation indexPathsForVisibleRows];
+    } else if ([presentation isKindOfClass:[UICollectionView class]]) {
+        visiblePaths = [(UICollectionView*)presentation indexPathsForVisibleItems];
+    }
+    for (NSIndexPath* visibleRow in visiblePaths) {
         if (!lastVisible || [lastVisible compare:visibleRow] == NSOrderedAscending) lastVisible = visibleRow;
     }
     unsigned long long prefetchedThrough = 0;
@@ -436,8 +453,6 @@ static id NativeMediaWrappedItem(id item, UIViewController* source,
     CGFloat remaining = presentation.contentSize.height + inset.bottom -
                         (presentation.contentOffset.y + presentation.bounds.size.height);
     BOOL nearEnd = remaining <= MAX(presentation.bounds.size.height, 400.0);
-    unsigned long long safeHorizon = 0;
-    NSUInteger bottleneckSource = [self bottleneckSourceForHorizon:&safeHorizon];
 
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
     NSTimeInterval wakeAt = 0;
@@ -446,12 +461,20 @@ static id NativeMediaWrappedItem(id item, UIViewController* source,
     for (NSUInteger idx = 0; idx < controllers.count; idx++) {
         UIViewController* controller = controllers[idx];
         NFBProfileMediaSource* state = [self stateForController:controller];
-        if ([state isDoneWithController:controller]) continue;
-
-        BOOL isBottleneck = (bottleneckSource == idx);
         BOOL reachedFrontier = !state.oldestPost ||
             (prefetchedThrough && prefetchedThrough <= state.oldestPost);
-        if (!nearEnd && !reachedFrontier && !isBottleneck) continue;
+        // Never paginate or accumulate stall attempts while the user is still at the top.
+        if (!nearEnd && !reachedFrontier) continue;
+
+        BOOL silentExhaustedProbe = NO;
+        if ([state isDoneWithController:controller]) {
+            if (state.exhausted && state.hasBottomCursor && nearEnd && now >= state.nextExhaustedProbe) {
+                silentExhaustedProbe = YES;
+                state.nextExhaustedProbe = now + 8.0;
+            } else {
+                continue;
+            }
+        }
 
         // Do not burn retry attempts while a request is already in flight.
         if (NativeMediaIsLoading(controller)) {
@@ -461,7 +484,7 @@ static id NativeMediaWrappedItem(id item, UIViewController* source,
         }
 
         NSUInteger maxAttempts = state.hasBottomCursor ? 6 : 3;
-        if (state.attempts >= maxAttempts) {
+        if (!silentExhaustedProbe && state.attempts >= maxAttempts) {
             state.exhausted = YES;
             [self schedulePublish];
             continue;
@@ -471,9 +494,11 @@ static id NativeMediaWrappedItem(id item, UIViewController* source,
         SEL scroll = @selector(scrollViewDidScroll:);
         if (!scrollView || ![controller respondsToSelector:scroll]) continue;
 
-        if (now >= state.nextAttempt) {
-            state.attempts++;
-            state.nextAttempt = now + 1.2;
+        if (silentExhaustedProbe || now >= state.nextAttempt) {
+            if (!silentExhaustedProbe) {
+                state.attempts++;
+                state.nextAttempt = now + 1.2;
+            }
             if (controller == videos) {
                 if (!CGRectIsEmpty(photos.view.bounds)) videos.view.frame = photos.view.bounds;
                 [photos.view sendSubviewToBack:videos.view];
@@ -788,10 +813,10 @@ static NSArray* ProfileMediaMergedMainEntries(
     %orig;
     NFBProfileMediaPair* pair = objc_getAssociatedObject(self, NativeMediaPairKey);
     if (self != pair.photos) return;
+    // Reset attempt counters on user drag, but keep exhausted flags intact
+    // so already-released older posts never vanish mid-scroll.
     pair.photoState.attempts = 0;
-    pair.photoState.exhausted = NO;
     pair.videoState.attempts = 0;
-    pair.videoState.exhausted = NO;
 }
 
 - (BOOL)isVisible {
