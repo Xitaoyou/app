@@ -655,9 +655,19 @@ static NSArray* NFBInjectDriveActionIfNeeded(NSArray* items, id targetStatus, UI
 }
 %end
 
-// MARK: - Live Cloud Archive UI Badges
+// MARK: - Live Cloud Archive Native UI Indicators
+
+extern UIColor* CurrentAccentColor(void);
+
+typedef NS_ENUM(NSInteger, NFBArchiveIndicatorStyle) {
+    NFBArchiveIndicatorStyleInlineIcon = 0,
+    NFBArchiveIndicatorStyleFlatMeta = 1,
+    NFBArchiveIndicatorStyleImmersiveGlass = 2,
+};
 
 @interface NFBArchiveStatusBadgeView : UIView
+@property (nonatomic) NFBArchiveIndicatorStyle indicatorStyle;
+@property (nonatomic, strong) UIVisualEffectView* blurView;
 @property (nonatomic, strong) UIImageView* iconView;
 @property (nonatomic, strong) UILabel* label;
 @property (nonatomic) unsigned long long statusID;
@@ -684,21 +694,32 @@ static NSHashTable<NFBArchiveStatusBadgeView*>* NFBActiveArchiveBadges(void) {
 
 @implementation NFBArchiveStatusBadgeView
 
-- (instancetype)initWithFrame:(CGRect)frame {
-    if ((self = [super initWithFrame:frame])) {
+- (instancetype)initWithStyle:(NFBArchiveIndicatorStyle)style {
+    if ((self = [super initWithFrame:CGRectZero])) {
+        _indicatorStyle = style;
         self.userInteractionEnabled = NO;
         self.accessibilityElementsHidden = YES;
-        self.layer.cornerRadius = 10.0;
-        self.layer.borderWidth = 0.5;
         self.hidden = YES;
+
+        if (style == NFBArchiveIndicatorStyleImmersiveGlass) {
+            UIBlurEffect* blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
+            _blurView = [[UIVisualEffectView alloc] initWithEffect:blur];
+            _blurView.layer.cornerRadius = 11.0;
+            _blurView.layer.masksToBounds = YES;
+            [self addSubview:_blurView];
+        }
 
         _iconView = [[UIImageView alloc] init];
         _iconView.contentMode = UIViewContentModeScaleAspectFit;
         [self addSubview:_iconView];
 
-        _label = [[UILabel alloc] init];
-        _label.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
-        [self addSubview:_label];
+        if (style != NFBArchiveIndicatorStyleInlineIcon) {
+            _label = [[UILabel alloc] init];
+            _label.font = (style == NFBArchiveIndicatorStyleImmersiveGlass)
+                ? [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium]
+                : [UIFont systemFontOfSize:12.5 weight:UIFontWeightRegular];
+            [self addSubview:_label];
+        }
 
         [NFBActiveArchiveBadges() addObject:self];
     }
@@ -714,17 +735,18 @@ static NSHashTable<NFBArchiveStatusBadgeView*>* NFBActiveArchiveBadges(void) {
 
     NSString* symbol = @"icloud";
     NSString* text = @"";
-    UIColor* tint = UIColor.systemBlueColor;
+    UIColor* accent = CurrentAccentColor() ?: UIColor.systemBlueColor;
+    UIColor* tint = accent;
     switch (state) {
         case NFBArchivePostStateComplete:
             symbol = @"checkmark.icloud.fill";
             text = @"已云收藏";
-            tint = UIColor.systemGreenColor;
+            tint = accent;
             break;
         case NFBArchivePostStateQueued:
             symbol = @"icloud.and.arrow.up";
             text = @"云收藏中";
-            tint = UIColor.systemBlueColor;
+            tint = accent;
             break;
         case NFBArchivePostStatePaused:
             symbol = @"pause.circle.fill";
@@ -737,9 +759,9 @@ static NSHashTable<NFBArchiveStatusBadgeView*>* NFBActiveArchiveBadges(void) {
             tint = UIColor.systemRedColor;
             break;
         case NFBArchivePostStateRemoving:
-            symbol = @"trash.circle";
+            symbol = @"trash.circle.fill";
             text = @"删除未完成";
-            tint = UIColor.systemGrayColor;
+            tint = UIColor.secondaryLabelColor;
             break;
         default:
             self.hidden = YES;
@@ -748,18 +770,40 @@ static NSHashTable<NFBArchiveStatusBadgeView*>* NFBActiveArchiveBadges(void) {
 
     self.hidden = NO;
     self.iconView.image = [UIImage systemImageNamed:symbol];
-    self.iconView.tintColor = tint;
-    self.label.text = text;
-    self.label.textColor = tint;
-    self.backgroundColor = [tint colorWithAlphaComponent:0.14];
-    self.layer.borderColor = [tint colorWithAlphaComponent:0.35].CGColor;
 
+    if (self.indicatorStyle == NFBArchiveIndicatorStyleInlineIcon) {
+        self.iconView.tintColor = tint;
+        self.bounds = CGRectMake(0, 0, 13.0, 13.0);
+        self.iconView.frame = self.bounds;
+        return;
+    }
+
+    if (self.indicatorStyle == NFBArchiveIndicatorStyleFlatMeta) {
+        self.iconView.tintColor = tint;
+        self.label.text = text;
+        self.label.textColor = tint;
+        CGSize textSize = [text sizeWithAttributes:@{NSFontAttributeName: self.label.font}];
+        CGFloat width = ceil(textSize.width) + 18.0;
+        CGFloat height = 18.0;
+        self.bounds = CGRectMake(0, 0, width, height);
+        self.iconView.frame = CGRectMake(0.0, 2.5, 13.0, 13.0);
+        self.label.frame = CGRectMake(17.0, 0.0, width - 17.0, height);
+        return;
+    }
+
+    // Immersive frosted dark glass
+    UIColor* glassTint = (state == NFBArchivePostStateComplete || state == NFBArchivePostStateQueued)
+        ? UIColor.whiteColor : tint;
+    self.iconView.tintColor = glassTint;
+    self.label.text = text;
+    self.label.textColor = UIColor.whiteColor;
     CGSize textSize = [text sizeWithAttributes:@{NSFontAttributeName: self.label.font}];
     CGFloat width = ceil(textSize.width) + 28.0;
-    CGFloat height = 20.0;
+    CGFloat height = 22.0;
     self.bounds = CGRectMake(0, 0, width, height);
-    self.iconView.frame = CGRectMake(7.0, 3.5, 13.0, 13.0);
-    self.label.frame = CGRectMake(22.0, 0.0, width - 28.0, height);
+    self.blurView.frame = self.bounds;
+    self.iconView.frame = CGRectMake(8.0, 4.5, 13.0, 13.0);
+    self.label.frame = CGRectMake(24.0, 0.0, width - 30.0, height);
 }
 
 - (void)applyStatus:(id)status {
@@ -778,10 +822,10 @@ static NSHashTable<NFBArchiveStatusBadgeView*>* NFBActiveArchiveBadges(void) {
 
 static const void* NFBStatusBadgeKey = &NFBStatusBadgeKey;
 
-static NFBArchiveStatusBadgeView* NFBStatusBadgeForView(UIView* host) {
+static NFBArchiveStatusBadgeView* NFBStatusBadgeForView(UIView* host, NFBArchiveIndicatorStyle style) {
     NFBArchiveStatusBadgeView* badge = objc_getAssociatedObject(host, NFBStatusBadgeKey);
     if (!badge) {
-        badge = [[NFBArchiveStatusBadgeView alloc] initWithFrame:CGRectZero];
+        badge = [[NFBArchiveStatusBadgeView alloc] initWithStyle:style];
         [host addSubview:badge];
         objc_setAssociatedObject(host, NFBStatusBadgeKey, badge, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
@@ -789,47 +833,72 @@ static NFBArchiveStatusBadgeView* NFBStatusBadgeForView(UIView* host) {
 }
 
 static id NFBStatusViewModelFromView(UIView* view) {
-    if ([view respondsToSelector:@selector(viewModel)]) {
-        id vm = ((id (*)(id, SEL))objc_msgSend)(view, @selector(viewModel));
-        if (vm) return vm;
-    }
-    if ([view respondsToSelector:@selector(visibleInlineActionsView)]) {
-        UIView* actions = ((id (*)(id, SEL))objc_msgSend)(view, @selector(visibleInlineActionsView));
-        if ([actions respondsToSelector:@selector(viewModel)]) {
-            id vm = ((id (*)(id, SEL))objc_msgSend)(actions, @selector(viewModel));
+    UIView* current = view;
+    for (NSUInteger depth = 0; current && depth < 6; depth++) {
+        if ([current respondsToSelector:@selector(viewModel)]) {
+            id vm = ((id (*)(id, SEL))objc_msgSend)(current, @selector(viewModel));
             if (vm) return vm;
         }
+        id ivarVM = nfb_objectIvar(current, "viewModel");
+        if (ivarVM) return ivarVM;
+        current = current.superview;
     }
-    return nfb_objectIvar(view, "viewModel");
+    return nil;
 }
 
-%hook T1StandardStatusView
+static void NFBUpdateShareButtonBadge(UIView* shareButton) {
+    NFBArchiveStatusBadgeView* badge = NFBStatusBadgeForView(shareButton, NFBArchiveIndicatorStyleInlineIcon);
+    [badge applyStatus:NFBStatusViewModelFromView(shareButton)];
+    if (badge.hidden) return;
+    shareButton.clipsToBounds = NO;
+    CGSize size = badge.bounds.size;
+    badge.frame = CGRectMake(CGRectGetMidX(shareButton.bounds) + 3.0,
+                             CGRectGetMidY(shareButton.bounds) - 12.0,
+                             size.width, size.height);
+    [shareButton bringSubviewToFront:badge];
+}
+
+%hook TTAStatusInlineShareButton
 - (void)layoutSubviews {
     %orig;
-    NFBArchiveStatusBadgeView* badge = NFBStatusBadgeForView(self);
-    [badge applyStatus:NFBStatusViewModelFromView(self)];
-    if (badge.hidden) return;
-    CGSize size = badge.bounds.size;
-    UIView* actions = [self respondsToSelector:@selector(visibleInlineActionsView)]
-        ? self.visibleInlineActionsView : nil;
-    CGFloat x = MAX(12.0, self.bounds.size.width - size.width - 14.0);
-    CGFloat y = (actions && !actions.hidden && actions.frame.origin.y > size.height + 6.0)
-        ? (actions.frame.origin.y - size.height - 4.0)
-        : 8.0;
-    if (actions == nil) x = MAX(12.0, self.bounds.size.width - size.width - 44.0);
-    badge.frame = CGRectMake(x, y, size.width, size.height);
-    [self bringSubviewToFront:badge];
+    NFBUpdateShareButtonBadge(self);
+}
+%end
+
+%hook T1StatusInlineActionsView
+- (void)layoutSubviews {
+    %orig;
+    Class shareClass = %c(TTAStatusInlineShareButton);
+    if (!shareClass) return;
+    EnumerateSubviewsRecursively(self, ^(UIView* current) {
+        if ([current isKindOfClass:shareClass]) {
+            NFBUpdateShareButtonBadge(current);
+        }
+    });
+}
+%end
+
+%hook TTAStatusInlineActionsView
+- (void)layoutSubviews {
+    %orig;
+    Class shareClass = %c(TTAStatusInlineShareButton);
+    if (!shareClass) return;
+    EnumerateSubviewsRecursively(self, ^(UIView* current) {
+        if ([current isKindOfClass:shareClass]) {
+            NFBUpdateShareButtonBadge(current);
+        }
+    });
 }
 %end
 
 %hook T1ConversationFocalStatusView
 - (void)layoutSubviews {
     %orig;
-    NFBArchiveStatusBadgeView* badge = NFBStatusBadgeForView(self);
+    NFBArchiveStatusBadgeView* badge = NFBStatusBadgeForView(self, NFBArchiveIndicatorStyleFlatMeta);
     [badge applyStatus:NFBStatusViewModelFromView(self)];
     if (badge.hidden) return;
     CGSize size = badge.bounds.size;
-    CGFloat x = MAX(12.0, self.bounds.size.width - size.width - 14.0);
+    CGFloat x = MAX(12.0, self.bounds.size.width - size.width - 16.0);
     CGFloat y = MAX(8.0, self.bounds.size.height - size.height - 48.0);
     badge.frame = CGRectMake(x, y, size.width, size.height);
     [self bringSubviewToFront:badge];
@@ -839,11 +908,11 @@ static id NFBStatusViewModelFromView(UIView* view) {
 %hook T1TweetDetailsFocalStatusView
 - (void)layoutSubviews {
     %orig;
-    NFBArchiveStatusBadgeView* badge = NFBStatusBadgeForView(self);
+    NFBArchiveStatusBadgeView* badge = NFBStatusBadgeForView(self, NFBArchiveIndicatorStyleFlatMeta);
     [badge applyStatus:NFBStatusViewModelFromView(self)];
     if (badge.hidden) return;
     CGSize size = badge.bounds.size;
-    CGFloat x = MAX(12.0, self.bounds.size.width - size.width - 14.0);
+    CGFloat x = MAX(12.0, self.bounds.size.width - size.width - 16.0);
     CGFloat y = MAX(8.0, self.bounds.size.height - size.height - 48.0);
     badge.frame = CGRectMake(x, y, size.width, size.height);
     [self bringSubviewToFront:badge];
@@ -853,7 +922,7 @@ static id NFBStatusViewModelFromView(UIView* view) {
 %hook T1ImmersiveViewController
 - (void)viewWillLayoutSubviews {
     %orig;
-    NFBArchiveStatusBadgeView* badge = NFBStatusBadgeForView(self.view);
+    NFBArchiveStatusBadgeView* badge = NFBStatusBadgeForView(self.view, NFBArchiveIndicatorStyleImmersiveGlass);
     [badge applyStatus:NFBResolveImmersiveStatus(self)];
     if (badge.hidden) return;
     CGSize size = badge.bounds.size;
@@ -865,7 +934,7 @@ static id NFBStatusViewModelFromView(UIView* view) {
 %hook T1ImmersiveViewControllerV2
 - (void)viewWillLayoutSubviews {
     %orig;
-    NFBArchiveStatusBadgeView* badge = NFBStatusBadgeForView(self.view);
+    NFBArchiveStatusBadgeView* badge = NFBStatusBadgeForView(self.view, NFBArchiveIndicatorStyleImmersiveGlass);
     [badge applyStatus:NFBResolveImmersiveStatus(self)];
     if (badge.hidden) return;
     CGSize size = badge.bounds.size;

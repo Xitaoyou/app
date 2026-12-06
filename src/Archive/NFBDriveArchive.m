@@ -2984,6 +2984,8 @@ static UIWindow *NFBActiveArchiveWindow(void) {
     return nil;
 }
 
+extern UIColor *CurrentAccentColor(void);
+
 void NFBShowArchiveToast(NSString *text, NSString *symbolName, UIColor *tintColor, BOOL openTasksOnTap) {
     if (!text.length) return;
     if (!NSThread.isMainThread) {
@@ -2999,48 +3001,75 @@ void NFBShowArchiveToast(NSString *text, NSString *symbolName, UIColor *tintColo
     UIView *previous = currentToast;
     if (previous) [previous removeFromSuperview];
 
+    UIColor *bannerColor = CurrentAccentColor() ?: UIColor.systemBlueColor;
+    if (tintColor == UIColor.systemRedColor) {
+        bannerColor = UIColor.systemRedColor;
+    } else if (tintColor == UIColor.systemOrangeColor) {
+        bannerColor = UIColor.systemOrangeColor;
+    }
+
     UIView *toast = [[UIView alloc] init];
-    toast.backgroundColor = UIColor.secondarySystemBackgroundColor;
-    toast.layer.cornerRadius = 18.0;
-    toast.layer.borderWidth = 0.5;
-    toast.layer.borderColor = [UIColor.separatorColor colorWithAlphaComponent:0.5].CGColor;
+    toast.backgroundColor = bannerColor;
+    toast.layer.cornerRadius = 20.0;
     toast.layer.shadowColor = UIColor.blackColor.CGColor;
-    toast.layer.shadowOpacity = 0.16;
+    toast.layer.shadowOpacity = 0.18;
     toast.layer.shadowRadius = 10.0;
     toast.layer.shadowOffset = CGSizeMake(0, 4);
     toast.translatesAutoresizingMaskIntoConstraints = NO;
     toast.alpha = 0.0;
 
     UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbolName ?: @"icloud"]];
-    icon.tintColor = tintColor ?: UIColor.systemBlueColor;
+    icon.tintColor = UIColor.whiteColor;
     icon.contentMode = UIViewContentModeScaleAspectFit;
     icon.translatesAutoresizingMaskIntoConstraints = NO;
 
     UILabel *label = [[UILabel alloc] init];
     label.text = text;
-    label.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium];
-    label.textColor = UIColor.labelColor;
+    label.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
+    label.textColor = UIColor.whiteColor;
     label.numberOfLines = 2;
     label.translatesAutoresizingMaskIntoConstraints = NO;
 
     [toast addSubview:icon];
     [toast addSubview:label];
+
+    UILabel *hint = nil;
+    if (openTasksOnTap) {
+        hint = [[UILabel alloc] init];
+        hint.text = @"查看 ›";
+        hint.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+        hint.textColor = [UIColor.whiteColor colorWithAlphaComponent:0.88];
+        hint.translatesAutoresizingMaskIntoConstraints = NO;
+        [hint setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [toast addSubview:hint];
+    }
+
     [window addSubview:toast];
 
     CGFloat topOffset = window.safeAreaInsets.top + 8.0;
-    [NSLayoutConstraint activateConstraints:@[
+    NSMutableArray *constraints = [@[
         [toast.topAnchor constraintEqualToAnchor:window.topAnchor constant:topOffset],
         [toast.centerXAnchor constraintEqualToAnchor:window.centerXAnchor],
         [toast.widthAnchor constraintLessThanOrEqualToAnchor:window.widthAnchor constant:-32.0],
         [icon.leadingAnchor constraintEqualToAnchor:toast.leadingAnchor constant:14.0],
         [icon.centerYAnchor constraintEqualToAnchor:toast.centerYAnchor],
-        [icon.widthAnchor constraintEqualToConstant:18.0],
-        [icon.heightAnchor constraintEqualToConstant:18.0],
+        [icon.widthAnchor constraintEqualToConstant:17.0],
+        [icon.heightAnchor constraintEqualToConstant:17.0],
         [label.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:8.0],
-        [label.trailingAnchor constraintEqualToAnchor:toast.trailingAnchor constant:-14.0],
-        [label.topAnchor constraintEqualToAnchor:toast.topAnchor constant:9.0],
-        [label.bottomAnchor constraintEqualToAnchor:toast.bottomAnchor constant:-9.0],
-    ]];
+        [label.topAnchor constraintEqualToAnchor:toast.topAnchor constant:9.5],
+        [label.bottomAnchor constraintEqualToAnchor:toast.bottomAnchor constant:-9.5],
+    ] mutableCopy];
+
+    if (hint) {
+        [constraints addObjectsFromArray:@[
+            [hint.leadingAnchor constraintEqualToAnchor:label.trailingAnchor constant:10.0],
+            [hint.trailingAnchor constraintEqualToAnchor:toast.trailingAnchor constant:-14.0],
+            [hint.centerYAnchor constraintEqualToAnchor:toast.centerYAnchor],
+        ]];
+    } else {
+        [constraints addObject:[label.trailingAnchor constraintEqualToAnchor:toast.trailingAnchor constant:-14.0]];
+    }
+    [NSLayoutConstraint activateConstraints:constraints];
 
     if (openTasksOnTap) {
         toast.userInteractionEnabled = YES;
