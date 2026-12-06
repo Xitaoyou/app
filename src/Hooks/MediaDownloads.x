@@ -661,6 +661,7 @@ static NSArray* NFBInjectDriveActionIfNeeded(NSArray* items, id targetStatus, UI
 @property (nonatomic, strong) UIImageView* iconView;
 @property (nonatomic, strong) UILabel* label;
 @property (nonatomic) unsigned long long statusID;
+- (void)refreshState;
 - (void)applyStatus:(id)status;
 @end
 
