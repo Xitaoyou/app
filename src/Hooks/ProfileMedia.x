@@ -16,6 +16,7 @@ static const void* NativeMediaPairKey = &NativeMediaPairKey;
 static const void* NativeMediaFactoryKey = &NativeMediaFactoryKey;
 static const void* NativeMediaOptionsKey = &NativeMediaOptionsKey;
 static const void* NativeMediaEntryKey = &NativeMediaEntryKey;
+static const void* NativeMediaFooterKey = &NativeMediaFooterKey;
 
 static id MediaValue(id object, SEL selector) {
     if (!object || ![object respondsToSelector:selector]) return nil;
@@ -211,6 +212,8 @@ static UIScrollView* NativeMediaScrollView(UIViewController* controller) {
 @property (nonatomic) NSTimeInterval nextAttempt;
 @property (nonatomic) NSTimeInterval nextExhaustedProbe;
 @property (nonatomic) NSTimeInterval cursorMissingSince;
+@property (nonatomic) NSTimeInterval firstEmptyLoadAt;
+@property (nonatomic) BOOL refreshResetOldest;
 - (void)resetForRefresh;
 - (void)captureSections:(NSArray*)sections;
 - (BOOL)isDoneWithController:(UIViewController*)controller;
@@ -235,6 +238,8 @@ static UIScrollView* NativeMediaScrollView(UIViewController* controller) {
     self.loadingBaselineCursor = nil;
     self.hadBottomCursor = NO;
     self.cursorMissingSince = 0;
+    self.firstEmptyLoadAt = 0;
+    self.refreshResetOldest = YES;
     [self.retainedPosts removeAllObjects];
     [self.retainedOrder removeAllObjects];
 }
@@ -248,12 +253,14 @@ static UIScrollView* NativeMediaScrollView(UIViewController* controller) {
         if ([section isKindOfClass:NSArray.class]) [items addObjectsFromArray:section];
     }
     NSUInteger firstPostPos = NSNotFound;
+    NSUInteger lastPostPos = NSNotFound;
     NSUInteger firstNonRetweetPos = NSNotFound;
     NSUInteger secondNonRetweetPos = NSNotFound;
     for (NSUInteger i = 0; i < items.count; i++) {
         id item = items[i];
         if (NativeMediaStatusID(item) > 0) {
             if (firstPostPos == NSNotFound) firstPostPos = i;
+            lastPostPos = i;
             if (!NativeMediaIsRetweet(item)) {
                 if (firstNonRetweetPos == NSNotFound) firstNonRetweetPos = i;
                 else if (secondNonRetweetPos == NSNotFound) secondNonRetweetPos = i;
@@ -341,10 +348,17 @@ static UIScrollView* NativeMediaScrollView(UIViewController* controller) {
             unsigned long long post = frontierPostIDs[i].unsignedLongLongValue;
             if (!oldest || post < oldest) oldest = post;
         }
-    } else if (firstPostPos != NSNotFound) {
-        oldest = NativeMediaStatusID(items[firstPostPos]);
+    } else if (lastPostPos != NSNotFound) {
+        oldest = NativeMediaStatusID(items[lastPostPos]);
     }
-    self.oldestPost = oldest;
+    if (oldest > 0) {
+        if (self.refreshResetOldest || !self.oldestPost || oldest < self.oldestPost) {
+            self.oldestPost = oldest;
+            self.refreshResetOldest = NO;
+        }
+    } else if (self.refreshResetOldest) {
+        self.oldestPost = 0;
+    }
     self.hasBottomCursor = foundBottomCursor;
     self.hasErrorCursor = foundErrorCursor;
     self.hasLoadingItem = foundLoadingItem;
@@ -357,6 +371,7 @@ static UIScrollView* NativeMediaScrollView(UIViewController* controller) {
         self.bottomCursorIdentity = bottomCursorID;
         self.attempts = 0;
         self.emptyLoadCycles = 0;
+        self.firstEmptyLoadAt = 0;
         self.exhausted = NO;
         // Do NOT reset wasLoadingLastTick here; clearing trackingEmptyLoad is enough
         // so a still-settling isLoadingBottom==YES cannot re-arm on the same load.
@@ -370,6 +385,7 @@ static UIScrollView* NativeMediaScrollView(UIViewController* controller) {
     if (foundErrorCursor) {
         self.exhausted = NO;
         self.trackingEmptyLoad = NO;
+        self.firstEmptyLoadAt = 0;
     }
 }
 
@@ -679,6 +695,30 @@ static id NativeMediaWrappedItem(id item, UIViewController* source,
     return @[[items copy]];
 }
 
+- (void)updateBottleneckFooterForSource:(NSUInteger)bottleneckSource {
+    UIScrollView* scrollView = NativeMediaScrollView(self.photos);
+    if (![scrollView isKindOfClass:[UITableView class]]) return;
+    UITableView* tableView = (UITableView*)scrollView;
+    BOOL needSpinner = (bottleneckSource == 1 && !self.videoState.hasErrorCursor &&
+                        (self.videoState.hasBottomCursor || NativeMediaIsLoading(self.videos) || !self.videoState.hasSections));
+    UIView* existing = tableView.tableFooterView;
+    BOOL isOurFooter = existing && objc_getAssociatedObject(existing, NativeMediaFooterKey) != nil;
+    if (needSpinner) {
+        if (!isOurFooter && !existing) {
+            UIView* footer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, tableView.bounds.size.width ?: 320.0, 44.0)];
+            UIActivityIndicatorView* spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+            spinner.center = CGPointMake(footer.bounds.size.width * 0.5, 22.0);
+            spinner.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
+            [spinner startAnimating];
+            [footer addSubview:spinner];
+            objc_setAssociatedObject(footer, NativeMediaFooterKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            tableView.tableFooterView = footer;
+        }
+    } else if (isOurFooter) {
+        tableView.tableFooterView = nil;
+    }
+}
+
 - (void)schedulePublish {
     if (self.publishPending) return;
     self.publishPending = YES;
@@ -697,6 +737,7 @@ static id NativeMediaWrappedItem(id item, UIViewController* source,
         } @finally {
             pair.publishing = NO;
         }
+        [pair updateBottleneckFooterForSource:[pair bottleneckSourceForHorizon:NULL]];
         [pair schedulePagingAfter:0];
     });
 }
@@ -772,7 +813,10 @@ static id NativeMediaWrappedItem(id item, UIViewController* source,
                                   [state.postSignature isEqualToArray:state.loadingBaselinePosts]);
                 BOOL sameCursor = (state.bottomCursorIdentity == state.loadingBaselineCursor ||
                                    [state.bottomCursorIdentity isEqualToString:state.loadingBaselineCursor ?: @""]);
-                if (samePosts && sameCursor) state.emptyLoadCycles++;
+                if (samePosts && sameCursor) {
+                    state.emptyLoadCycles++;
+                    if (state.firstEmptyLoadAt == 0) state.firstEmptyLoadAt = now;
+                }
             }
             state.trackingEmptyLoad = NO;
             state.loadingBaselinePosts = nil;
@@ -789,6 +833,7 @@ static id NativeMediaWrappedItem(id item, UIViewController* source,
 
     unsigned long long currentHorizon = 0;
     NSUInteger bottleneckSource = [self bottleneckSourceForHorizon:&currentHorizon];
+    [self updateBottleneckFooterForSource:bottleneckSource];
 
     for (NSUInteger idx = 0; idx < controllers.count; idx++) {
         UIViewController* controller = controllers[idx];
@@ -805,7 +850,7 @@ static id NativeMediaWrappedItem(id item, UIViewController* source,
             if (state.exhausted && state.hasBottomCursor && !state.hasErrorCursor &&
                 nearEnd && now >= state.nextExhaustedProbe) {
                 silentExhaustedProbe = YES;
-                state.nextExhaustedProbe = now + 8.0;
+                state.nextExhaustedProbe = now + 6.0;
             } else {
                 continue;
             }
@@ -823,12 +868,13 @@ static id NativeMediaWrappedItem(id item, UIViewController* source,
         if (!silentExhaustedProbe) {
             if (state.hasBottomCursor) {
                 // Never exhaust a stream that still holds a bottom cursor merely on idle attempts.
-                if (isBottleneck && nearEnd && state.emptyLoadCycles >= 5) {
+                if (isBottleneck && nearEnd && state.emptyLoadCycles >= 6 &&
+                    state.firstEmptyLoadAt > 0 && (now - state.firstEmptyLoadAt) >= 12.0) {
                     state.exhausted = YES;
                     [self schedulePublish];
                     continue;
                 }
-            } else if (!state.hasSections && (state.emptyLoadCycles >= 2 || state.attempts >= 8)) {
+            } else if (!state.hasSections && (state.emptyLoadCycles >= 1 || state.attempts >= 8)) {
                 state.exhausted = YES;
                 [self schedulePublish];
                 continue;
@@ -1354,7 +1400,7 @@ static NSArray* ProfileMediaMergedMainEntries(
 }
 - (void)loadTop:(id)sender {
     NFBProfileMediaPair* pair = objc_getAssociatedObject(self, NativeMediaPairKey);
-    if (self == pair.photos) [pair refreshVideos:sender];
+    if (self == pair.photos && pair.pagingSource != self) [pair refreshVideos:sender];
     %orig;
 }
 %end

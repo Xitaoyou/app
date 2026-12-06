@@ -600,7 +600,8 @@ static NSSet<NSNumber*>* ConversationAuthorRepliedToUserIDs(NSArray* sections,
     context.hidePrompts = [BHTSettings boolForKey:@"hide_timeline_prompts"];
     context.hideVerified = [BHTSettings boolForKey:@"hide_verified_tweets"] &&
                            !context.inProfile && !context.inSearch && !context.inEditHistory;
-    context.hideBlockedRetweets = [BHTSettings boolForKey:@"hide_blocked_retweets"];
+    context.hideBlockedRetweets = [BHTSettings boolForKey:@"hide_blocked_retweets"] &&
+                                  !context.inProfile;
     BOOL inPostInteractions =
         IsInHierarchyOfClass(dataViewController, @"T1PostInteractionsViewController");
     BOOL openedTweetFromProfile = context.inProfile || context.openedFromProfile;
