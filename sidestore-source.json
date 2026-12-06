@@ -12,6 +12,15 @@
                      "versions":  [
                                       {
                                           "version":  "12.42.1",
+                                          "buildVersion":  "16",
+                                          "date":  "2026-12-06T09:35:00Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r16/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build16.ipa",
+                                          "size":  281783241,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "1. 保留零漏媒合并版 Media，同时通过 X 原生标签栏下拉菜单（Media ⌄）直接展开官方原版 Photos 与 Videos 页面（零浮动条、100% 原生不漏任何媒体）；2. 已云收藏提示全面融入 X 官方 UI：时间流分享图标右上角主题色云图标、帖子详情无边框原生文字标注、沉浸式播放器磨砂黑玻璃徽标，以及官方书签同款主题色浮动提示条。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
                                           "buildVersion":  "15",
                                           "date":  "2026-12-06T09:09:00Z",
                                           "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r15/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build15.ipa",
