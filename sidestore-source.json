@@ -12,6 +12,15 @@
                      "versions":  [
                                       {
                                           "version":  "12.42.1",
+                                          "buildVersion":  "17",
+                                          "date":  "2026-12-06T10:27:00Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r17/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build17.ipa",
+                                          "size":  281780737,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "精简云收藏 UI 提示：移除推文详情页底部及全屏大图左上角的「已云收藏」文字徽章，仅保留分享按钮右上角主题色云图标状态提示。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
                                           "buildVersion":  "16",
                                           "date":  "2026-12-06T09:35:00Z",
                                           "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r16/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build16.ipa",
