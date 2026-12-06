@@ -12,6 +12,15 @@
                      "versions":  [
                                       {
                                           "version":  "12.42.1",
+                                          "buildVersion":  "18",
+                                          "date":  "2026-12-06T13:47:00Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r18/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build18.ipa",
+                                          "size":  281782390,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "1. 主页（含官方原版「照片」「视频」标签页）彻底豁免 hide_blocked_retweets 过滤，确保零漏帖；2. 合并版 Media 全面加固：单调保护 oldestPost 水位线、全转推首页尾部定界、抗临时限流误判耗尽（需持续 12s+6 轮）、纯空视频页极速放行、视频追赶时显示底部原生加载动画，以及消除初始 loadTop 竞态重置。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
                                           "buildVersion":  "17",
                                           "date":  "2026-12-06T10:27:00Z",
                                           "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r17/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build17.ipa",
