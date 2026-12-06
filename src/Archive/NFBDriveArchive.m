@@ -7,6 +7,7 @@
 #include <string.h>
 #import "Hooks/HookHelpers.h"
 
+NSString * const NFBDriveArchiveChangedNotification = @"NFBDriveArchiveChanged";
 static NSString * const Changed = @"NFBDriveArchiveChanged";
 static NSString * const OriginalPhotoPolicy = @"orig-v1";
 static const NSUInteger ChunkSize = 4 * 1024 * 1024;
@@ -330,8 +331,11 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
 @property (nonatomic) BOOL retriedAuth;
 @property (nonatomic) BOOL recoveringExpiredUpload;
 @property (nonatomic, strong) NSMutableDictionary *folderCache;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *postStateIndex;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *authorCountIndex;
 @property (nonatomic) UIBackgroundTaskIdentifier backgroundTask;
 + (instancetype)shared;
+- (void)rebuildStateIndex;
 - (BOOL)save;
 - (void)run;
 - (void)pause:(NSMutableDictionary *)job;
@@ -380,12 +384,56 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
         config.HTTPShouldSetCookies = NO;
         self.session = [NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:nil];
         self.backgroundTask = UIBackgroundTaskInvalid;
+        [self rebuildStateIndex];
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appDidEnterBackground:)
             name:UIApplicationDidEnterBackgroundNotification object:nil];
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appWillEnterForeground:)
             name:UIApplicationWillEnterForegroundNotification object:nil];
     }
     return self;
+}
+
++ (NFBArchivePostState)stateForJob:(NSDictionary *)job {
+    if (![job isKindOfClass:NSDictionary.class]) return NFBArchivePostStateNone;
+    if ([job[@"driveRemovalPending"] boolValue]) return NFBArchivePostStateRemoving;
+    NSString *state = job[@"state"];
+    if ([state isEqualToString:@"complete"]) return NFBArchivePostStateComplete;
+    if ([state isEqualToString:@"waiting"] || [state isEqualToString:@"running"]) return NFBArchivePostStateQueued;
+    if ([state isEqualToString:@"paused"]) return NFBArchivePostStatePaused;
+    if ([state isEqualToString:@"failed"]) return NFBArchivePostStateFailed;
+    return NFBArchivePostStateNone;
+}
+
+- (void)rebuildStateIndex {
+    NSMutableDictionary<NSString *, NSNumber *> *posts = [NSMutableDictionary dictionary];
+    NSMutableDictionary<NSString *, NSNumber *> *authors = [NSMutableDictionary dictionary];
+    NSString *activeAccount = NFBDriveAuth.shared.account;
+    for (NSDictionary *job in self.jobs) {
+        if (activeAccount.length && ![job[@"account"] isEqualToString:activeAccount]) continue;
+        NSString *post = [job[@"post"] description];
+        NFBArchivePostState state = [NFBArchiveQueue stateForJob:job];
+        if (post.length && state != NFBArchivePostStateNone && !posts[post]) {
+            posts[post] = @(state);
+        }
+        NSString *author = [job[@"author"] description];
+        if (author.length && state == NFBArchivePostStateComplete) {
+            authors[author] = @([authors[author] unsignedIntegerValue] + 1);
+        }
+    }
+    if (!activeAccount.length) {
+        // Already scanned all jobs above when no account is connected.
+    } else {
+        // Keep fallback visibility for posts archived under another account only if not in active account.
+        for (NSDictionary *job in self.jobs) {
+            NSString *post = [job[@"post"] description];
+            NFBArchivePostState state = [NFBArchiveQueue stateForJob:job];
+            if (post.length && state != NFBArchivePostStateNone && !posts[post]) {
+                posts[post] = @(state);
+            }
+        }
+    }
+    self.postStateIndex = posts;
+    self.authorCountIndex = authors;
 }
 
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
@@ -402,6 +450,7 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
 }
 
 - (BOOL)save {
+    [self rebuildStateIndex];
     NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"jobs": self.jobs, @"batches": self.batches} options:0 error:nil];
     BOOL saved = [data writeToURL:[self.directory URLByAppendingPathComponent:@"queue.json"]
                           options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:nil];
@@ -413,7 +462,31 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
     self.active[@"state"] = state;
     self.active[@"message"] = message ?: @"";
     self.active = nil;
-    if ([self save]) dispatch_async(dispatch_get_main_queue(), ^{ [self run]; });
+    if ([self save]) {
+        if ([state isEqualToString:@"complete"]) {
+            BOOL hasMoreWaiting = NO;
+            for (NSDictionary *job in self.jobs) {
+                if ([job[@"state"] isEqualToString:@"waiting"] && ![job[@"driveRemovalPending"] boolValue]) {
+                    hasMoreWaiting = YES;
+                    break;
+                }
+            }
+            BOOL scanning = NO;
+            for (NSDictionary *batch in self.batches) {
+                if ([batch[@"state"] isEqualToString:@"scanning"]) {
+                    scanning = YES;
+                    break;
+                }
+            }
+            if (!hasMoreWaiting && !scanning) {
+                NFBShowArchiveToast(@"已云收藏到 Google Drive", @"checkmark.icloud.fill", UIColor.systemGreenColor, YES);
+            }
+        } else if ([state isEqualToString:@"failed"]) {
+            NFBShowArchiveToast([NSString stringWithFormat:@"云收藏失败：%@", message.length ? message : @"请查看任务重试"],
+                                @"exclamationmark.icloud.fill", UIColor.systemRedColor, YES);
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ [self run]; });
+    }
 }
 
 - (void)pause:(NSMutableDictionary *)job {
@@ -773,6 +846,16 @@ typedef void (^DriveReply)(NSDictionary *, NSHTTPURLResponse *, NSError *);
 
 - (void)appWillEnterForeground:(NSNotification *)note {
     [self endBackgroundGuard];
+    BOOL hasWaiting = NO;
+    for (NSDictionary *job in self.jobs) {
+        if ([job[@"state"] isEqualToString:@"waiting"] && ![job[@"driveRemovalPending"] boolValue]) {
+            hasWaiting = YES;
+            break;
+        }
+    }
+    if (hasWaiting && !self.active) {
+        NFBShowArchiveToast(@"已恢复云收藏后台上传", @"icloud.and.arrow.up", UIColor.systemBlueColor, NO);
+    }
     [self run];
 }
 
@@ -1609,7 +1692,19 @@ void NFBArchiveCaptureSections(id controller, NSArray *sections) {
 }
 
 - (void)close {
-    if (self.timer) [self stop:@"interrupted" message:@"扫描中断。回到该主页重新发起可继续归档，已发现的帖子会去重。"];
+    if (self.timer) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"确定中断主页归档扫描？"
+            message:[NSString stringWithFormat:@"已发现 %lu 条帖子会保留并排队上传，可随时回到该主页继续扫描。",
+                     (unsigned long)[self.batch[@"posts"] count]]
+            preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"继续扫描" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"中断并关闭" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+            if (self.timer) [self stop:@"interrupted" message:@"扫描中断。回到该主页重新发起可继续归档，已发现的帖子会去重。"];
+            [self dismissViewControllerAnimated:YES completion:nil];
+        }]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
@@ -1625,6 +1720,10 @@ void NFBArchiveCaptureSections(id controller, NSArray *sections) {
     self.batch[@"message"] = message;
     self.batch[@"sources"] = [self.states copy];
     if (![NFBArchiveQueue.shared save]) message = @"无法保存扫描进度";
+    if ([state isEqualToString:@"scanned"] || [state isEqualToString:@"incomplete"]) {
+        UINotificationFeedbackGenerator *haptic = [[UINotificationFeedbackGenerator alloc] init];
+        [haptic notificationOccurred:[state isEqualToString:@"scanned"] ? UINotificationFeedbackTypeSuccess : UINotificationFeedbackTypeWarning];
+    }
     self.label.text = [NSString stringWithFormat:@"%@\n\n%@", [self summary], message];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"查看任务"
         style:UIBarButtonItemStylePlain target:self action:@selector(openTasks)];
@@ -1928,8 +2027,10 @@ static void ConfirmRemoval(UIViewController *presenter, NSMutableDictionary *tar
             NSString *currentBlocker = blocker();
             if (currentBlocker) { Message(presenter, @"暂时无法删除", currentBlocker); return; }
             BOOL success = wholeAuthor ? [queue removeAuthor:target] : [queue removeRecord:target];
-            if (success) removed();
-            else Message(presenter, @"未删除本机记录", @"无法写入本机收藏记录，请重试。");
+            if (success) {
+                NFBShowArchiveToast(@"已删除本机收藏记录（Drive 文件已保留）", @"trash", UIColor.secondaryLabelColor, NO);
+                removed();
+            } else Message(presenter, @"未删除本机记录", @"无法写入本机收藏记录，请重试。");
         });
     }]];
     UIAlertAction *cloud = [UIAlertAction actionWithTitle:@"本机和 Drive 一起删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
@@ -1954,6 +2055,7 @@ static void ConfirmRemoval(UIViewController *presenter, NSMutableDictionary *tar
                     }
                     Message(presenter, @"Drive 删除未完成", [error stringByAppendingString:@" 本机记录仍保留，可重新打开删除菜单重试。"]);
                 } else {
+                    NFBShowArchiveToast(@"已移至 Drive 回收站并删除本机记录", @"trash.fill", UIColor.systemOrangeColor, NO);
                     removed();
                 }
             };
@@ -2118,6 +2220,7 @@ static void TrashSelectedArchives(NSArray<NSDictionary *> *rows, NSUInteger inde
             [self endArchiveSelection];
             if (index < rows.count) Message(self, @"删除未完成", [NSString stringWithFormat:@"已删除 %lu/%lu 项，其他记录仍保留。",
                 (unsigned long)index, (unsigned long)rows.count]);
+            else if (index > 0) NFBShowArchiveToast(@"已删除本机收藏记录（Drive 文件已保留）", @"trash", UIColor.secondaryLabelColor, NO);
         });
     }]];
     UIAlertAction *cloud = [UIAlertAction actionWithTitle:@"本机和 Drive 一起删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
@@ -2135,6 +2238,7 @@ static void TrashSelectedArchives(NSArray<NSDictionary *> *rows, NSUInteger inde
                 self.navigationItem.leftBarButtonItem.enabled = YES;
                 [self endArchiveSelection];
                 if (failure) Message(self, @"Drive 删除未完成", [failure stringByAppendingString:@" 未完成的记录可以重新选择重试。"]);
+                else NFBShowArchiveToast(@"已移至 Drive 回收站并删除本机记录", @"trash.fill", UIColor.systemOrangeColor, NO);
             });
         });
     }];
@@ -2160,13 +2264,34 @@ static void TrashSelectedArchives(NSArray<NSDictionary *> *rows, NSUInteger inde
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"云收藏任务";
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"连接 Google" style:UIBarButtonItemStylePlain target:self action:@selector(connect)];
+    [self updateConnectButton];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(refresh:) name:Changed object:nil];
     [NFBArchiveQueue.shared run];
 }
 
+- (void)updateConnectButton {
+    NSString *title = NFBDriveAuth.shared.account.length ? @"已连接" : @"连接 Google";
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:title style:UIBarButtonItemStylePlain target:self action:@selector(connect)];
+}
+
+- (void)updateEmptyState {
+    NFBArchiveQueue *queue = NFBArchiveQueue.shared;
+    if (queue.batches.count == 0 && queue.jobs.count == 0) {
+        UILabel *empty = [UILabel new];
+        empty.textAlignment = NSTextAlignmentCenter;
+        empty.textColor = UIColor.secondaryLabelColor;
+        empty.numberOfLines = 0;
+        empty.text = @"暂无云收藏任务\n在帖子分享菜单点击「收藏到 Google Drive」即可开始";
+        self.tableView.backgroundView = empty;
+    } else {
+        self.tableView.backgroundView = nil;
+    }
+}
+
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    [self updateConnectButton];
+    [self updateEmptyState];
     if (!self.isEditing && self.navigationController.viewControllers.firstObject == self &&
         self.navigationController.presentingViewController) {
         self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc]
@@ -2189,11 +2314,19 @@ static void TrashSelectedArchives(NSArray<NSDictionary *> *rows, NSUInteger inde
 }
 
 - (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
-- (void)refresh:(NSNotification *)note { if (!self.isEditing) [self.tableView reloadData]; }
+- (void)refresh:(NSNotification *)note {
+    if (!self.isEditing) {
+        [self updateConnectButton];
+        [self updateEmptyState];
+        [self.tableView reloadData];
+    }
+}
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
 - (void)connect {
     [NFBDriveAuth.shared authorizeFrom:self completion:^(NSString *error) {
-        Message(self, error ? @"连接失败" : @"已连接 Google Drive", error);
+        [self updateConnectButton];
+        if (error) Message(self, @"连接失败", error);
+        else NFBShowArchiveToast(@"已连接 Google Drive", @"checkmark.icloud.fill", UIColor.systemGreenColor, NO);
     }];
 }
 
@@ -2305,6 +2438,7 @@ static void TrashSelectedArchives(NSArray<NSDictionary *> *rows, NSUInteger inde
         // Pause waiting jobs first so pausing the current job doesn't start the next one.
         for (NSMutableDictionary *job in jobs) if (job != queue.active) [queue pause:job];
         if ([jobs containsObject:queue.active ?: NSNull.null]) [queue pause:queue.active];
+        NFBShowArchiveToast(@"已暂停云收藏上传", @"pause.circle.fill", UIColor.systemOrangeColor, NO);
     }]];
     if (retryable) [alert addAction:[UIAlertAction actionWithTitle:@"继续或重试上传" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
         for (NSMutableDictionary *job in jobs) {
@@ -2313,8 +2447,10 @@ static void TrashSelectedArchives(NSArray<NSDictionary *> *rows, NSUInteger inde
             for (NSMutableDictionary *file in job[@"files"]) { [file removeObjectForKey:@"error"]; if (![file[@"done"] boolValue]) [file removeObjectsForKeys:@[@"selectedPlaylist", @"videoProgram", @"videoProgramHasAudio", @"probeFallback"]]; }
             [queue resume:job];
         }
+        NFBShowArchiveToast(@"已继续云收藏上传", @"icloud.and.arrow.up", UIColor.systemBlueColor, NO);
     }]];
     if (folder.length) [alert addAction:[UIAlertAction actionWithTitle:@"打开 Drive 文件夹" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NFBShowArchiveToast(@"正在打开 Google Drive…", @"arrow.up.right.square", UIColor.systemBlueColor, NO);
         NSURL *url = [NSURL URLWithString:[@"https://drive.google.com/drive/folders/" stringByAppendingString:folder]];
         [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
     }]];
@@ -2358,16 +2494,21 @@ static void TrashSelectedArchives(NSArray<NSDictionary *> *rows, NSUInteger inde
         message:[details componentsJoinedByString:@"\n"] preferredStyle:UIAlertControllerStyleAlert];
     NSString *state = job[@"state"];
     if ([state isEqualToString:@"running"] || [state isEqualToString:@"waiting"]) {
-        [alert addAction:[UIAlertAction actionWithTitle:@"暂停" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { [queue pause:job]; }]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"暂停" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [queue pause:job];
+            NFBShowArchiveToast(@"已暂停云收藏上传", @"pause.circle.fill", UIColor.systemOrangeColor, NO);
+        }]];
     } else if (![state isEqualToString:@"complete"] && ![job[@"driveRemovalPending"] boolValue]) {
         [alert addAction:[UIAlertAction actionWithTitle:[state isEqualToString:@"failed"] ? @"重试失败项" : @"继续"
             style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
                 for (NSMutableDictionary *file in job[@"files"]) { [file removeObjectForKey:@"error"]; if (![file[@"done"] boolValue]) [file removeObjectsForKeys:@[@"selectedPlaylist", @"videoProgram", @"videoProgramHasAudio", @"probeFallback"]]; }
                 [queue resume:job];
+                NFBShowArchiveToast(@"已继续云收藏上传", @"icloud.and.arrow.up", UIColor.systemBlueColor, NO);
             }]];
     }
     if ([job[@"folder"] length]) {
         [alert addAction:[UIAlertAction actionWithTitle:@"打开 Drive 文件夹" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            NFBShowArchiveToast(@"正在打开 Google Drive…", @"arrow.up.right.square", UIColor.systemBlueColor, NO);
             NSURL *url = [NSURL URLWithString:[@"https://drive.google.com/drive/folders/" stringByAppendingString:job[@"folder"]]];
             [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
         }]];
@@ -2752,6 +2893,7 @@ typedef void (^GalleryPreviewReply)(NSString *fileID, UIImage *image);
         // A finished upload already knows its Drive file; open it without a metadata round trip.
         NSString *directID = index < [self.post[@"files"] count] ? self.post[@"files"][index][@"driveID"] : nil;
         if (ValidDriveID(directID)) {
+            NFBShowArchiveToast(@"正在 Google Drive 中打开…", @"arrow.up.right.square", UIColor.systemBlueColor, NO);
             NSURL *direct = [NSURL URLWithString:[NSString stringWithFormat:@"https://drive.google.com/file/d/%@/view", directID]];
             [UIApplication.sharedApplication openURL:direct options:@{} completionHandler:nil];
             return;
@@ -2764,6 +2906,7 @@ typedef void (^GalleryPreviewReply)(NSString *fileID, UIImage *image);
                 Message(controller, @"无法打开附件", @"请检查网络、Google 账号或 Drive 中的文件。");
                 return;
             }
+            NFBShowArchiveToast(@"正在 Google Drive 中打开…", @"arrow.up.right.square", UIColor.systemBlueColor, NO);
             NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://drive.google.com/file/d/%@/view", fileID]];
             [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
         }];
@@ -2785,6 +2928,149 @@ typedef void (^GalleryPreviewReply)(NSString *fileID, UIImage *image);
 
 UIViewController *NFBArchiveGallery(void) {
     return [[NFBArchiveGalleryController alloc] initWithStyle:UITableViewStyleInsetGrouped];
+}
+
+NFBArchivePostState NFBArchiveStateForStatusID(unsigned long long statusID) {
+    if (!statusID) return NFBArchivePostStateNone;
+    NSNumber *value = NFBArchiveQueue.shared.postStateIndex[[NSString stringWithFormat:@"%llu", statusID]];
+    return value ? (NFBArchivePostState)value.integerValue : NFBArchivePostStateNone;
+}
+
+NFBArchivePostState NFBArchiveStateForStatus(id status) {
+    if (!status) return NFBArchivePostStateNone;
+    id inner = UnderlyingStatus(status);
+    NSNumber *postID = IntegerValue(status, @"statusID");
+    if (postID.unsignedLongLongValue == 0) postID = IntegerValue(inner, @"statusID");
+    return NFBArchiveStateForStatusID(postID.unsignedLongLongValue);
+}
+
+NSUInteger NFBArchiveAuthorArchivedCount(NSString *authorID) {
+    if (!authorID.length) return 0;
+    return [NFBArchiveQueue.shared.authorCountIndex[authorID] unsignedIntegerValue];
+}
+
+@interface NFBArchiveToastResponder : NSObject
++ (instancetype)shared;
+- (void)openTasks:(UITapGestureRecognizer *)tap;
+@end
+
+@implementation NFBArchiveToastResponder
++ (instancetype)shared {
+    static NFBArchiveToastResponder *responder;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ responder = [self new]; });
+    return responder;
+}
+- (void)openTasks:(UITapGestureRecognizer *)tap {
+    [tap.view removeFromSuperview];
+    UIViewController *host = topMostController();
+    if (host.viewIfLoaded.window && !host.presentedViewController) {
+        [host presentViewController:[[UINavigationController alloc] initWithRootViewController:ArchiveTaskList()]
+                           animated:YES completion:nil];
+    }
+}
+@end
+
+static UIWindow *NFBActiveArchiveWindow(void) {
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        if (scene.activationState != UISceneActivationStateForegroundActive) continue;
+        UIWindowScene *ws = (UIWindowScene *)scene;
+        for (UIWindow *window in ws.windows) {
+            if (window.isKeyWindow) return window;
+        }
+        if (ws.windows.firstObject) return ws.windows.firstObject;
+    }
+    return nil;
+}
+
+void NFBShowArchiveToast(NSString *text, NSString *symbolName, UIColor *tintColor, BOOL openTasksOnTap) {
+    if (!text.length) return;
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NFBShowArchiveToast(text, symbolName, tintColor, openTasksOnTap);
+        });
+        return;
+    }
+    UIWindow *window = NFBActiveArchiveWindow();
+    if (!window) return;
+
+    static __weak UIView *currentToast = nil;
+    UIView *previous = currentToast;
+    if (previous) [previous removeFromSuperview];
+
+    UIView *toast = [[UIView alloc] init];
+    toast.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    toast.layer.cornerRadius = 18.0;
+    toast.layer.borderWidth = 0.5;
+    toast.layer.borderColor = [UIColor.separatorColor colorWithAlphaComponent:0.5].CGColor;
+    toast.layer.shadowColor = UIColor.blackColor.CGColor;
+    toast.layer.shadowOpacity = 0.16;
+    toast.layer.shadowRadius = 10.0;
+    toast.layer.shadowOffset = CGSizeMake(0, 4);
+    toast.translatesAutoresizingMaskIntoConstraints = NO;
+    toast.alpha = 0.0;
+
+    UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbolName ?: @"icloud"]];
+    icon.tintColor = tintColor ?: UIColor.systemBlueColor;
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    icon.translatesAutoresizingMaskIntoConstraints = NO;
+
+    UILabel *label = [[UILabel alloc] init];
+    label.text = text;
+    label.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium];
+    label.textColor = UIColor.labelColor;
+    label.numberOfLines = 2;
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+
+    [toast addSubview:icon];
+    [toast addSubview:label];
+    [window addSubview:toast];
+
+    CGFloat topOffset = window.safeAreaInsets.top + 8.0;
+    [NSLayoutConstraint activateConstraints:@[
+        [toast.topAnchor constraintEqualToAnchor:window.topAnchor constant:topOffset],
+        [toast.centerXAnchor constraintEqualToAnchor:window.centerXAnchor],
+        [toast.widthAnchor constraintLessThanOrEqualToAnchor:window.widthAnchor constant:-32.0],
+        [icon.leadingAnchor constraintEqualToAnchor:toast.leadingAnchor constant:14.0],
+        [icon.centerYAnchor constraintEqualToAnchor:toast.centerYAnchor],
+        [icon.widthAnchor constraintEqualToConstant:18.0],
+        [icon.heightAnchor constraintEqualToConstant:18.0],
+        [label.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:8.0],
+        [label.trailingAnchor constraintEqualToAnchor:toast.trailingAnchor constant:-14.0],
+        [label.topAnchor constraintEqualToAnchor:toast.topAnchor constant:9.0],
+        [label.bottomAnchor constraintEqualToAnchor:toast.bottomAnchor constant:-9.0],
+    ]];
+
+    if (openTasksOnTap) {
+        toast.userInteractionEnabled = YES;
+        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc]
+            initWithTarget:NFBArchiveToastResponder.shared action:@selector(openTasks:)];
+        [toast addGestureRecognizer:tap];
+    } else {
+        toast.userInteractionEnabled = NO;
+    }
+
+    currentToast = toast;
+    UIImpactFeedbackGenerator *haptic = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
+    [haptic impactOccurred];
+
+    toast.transform = CGAffineTransformMakeTranslation(0, -12.0);
+    [UIView animateWithDuration:0.22 animations:^{
+        toast.alpha = 1.0;
+        toast.transform = CGAffineTransformIdentity;
+    }];
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (toast.superview) {
+            [UIView animateWithDuration:0.22 animations:^{
+                toast.alpha = 0.0;
+                toast.transform = CGAffineTransformMakeTranslation(0, -10.0);
+            } completion:^(BOOL finished) {
+                [toast removeFromSuperview];
+            }];
+        }
+    });
 }
 
 void NFBArchivePost(UIViewController *presenter, id status) {
@@ -2814,24 +3100,67 @@ void NFBArchivePost(UIViewController *presenter, id status) {
                 Message(presenter, @"无法创建收藏任务", @"请检查本机可用空间。");
                 return;
             }
-        } else if ([existing[@"driveRemovalPending"] boolValue]) {
+            [queue run];
+            NFBShowArchiveToast(@"已加入云收藏，正在后台上传", @"icloud.and.arrow.up", UIColor.systemBlueColor, YES);
+            return;
+        }
+        if ([existing[@"driveRemovalPending"] boolValue]) {
             Message(presenter, @"这条收藏有未完成的删除操作", @"请在云收藏或任务列表处理后再收藏。");
             return;
-        } else if (existing != queue.active && ![existing[@"state"] isEqualToString:@"complete"]) {
+        }
+        NSString *state = existing[@"state"];
+        if ([state isEqualToString:@"complete"]) {
+            NSString *folder = existing[@"folder"];
+            NSUInteger mediaCount = [existing[@"files"] count] - (HasTextFile(existing) && [existing[@"files"] count] ? 1 : 0);
+            UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"该帖子已云收藏"
+                message:[NSString stringWithFormat:@"已保存 %lu 个附件到 Google Drive。", (unsigned long)mediaCount]
+                preferredStyle:UIAlertControllerStyleAlert];
+            if ([folder length]) {
+                [alert addAction:[UIAlertAction actionWithTitle:@"打开 Drive 文件夹" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                    NFBShowArchiveToast(@"正在打开 Google Drive…", @"arrow.up.right.square", UIColor.systemBlueColor, NO);
+                    NSURL *url = [NSURL URLWithString:[@"https://drive.google.com/drive/folders/" stringByAppendingString:folder]];
+                    [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+                }]];
+            }
+            [alert addAction:[UIAlertAction actionWithTitle:@"查看任务列表" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+                UIViewController *host = presenter.viewIfLoaded.window ? presenter : topMostController();
+                if (host.viewIfLoaded.window && !host.presentedViewController) {
+                    [host presentViewController:[[UINavigationController alloc] initWithRootViewController:ArchiveTaskList()] animated:YES completion:nil];
+                }
+            }]];
+            [alert addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
+            UIViewController *host = presenter.viewIfLoaded.window ? presenter : topMostController();
+            if (host.viewIfLoaded.window && !host.presentedViewController) {
+                [host presentViewController:alert animated:YES completion:nil];
+            }
+            return;
+        }
+        if ([state isEqualToString:@"waiting"] || [state isEqualToString:@"running"]) {
+            NFBShowArchiveToast(@"该帖子已在云收藏队列中", @"icloud.and.arrow.up", UIColor.systemBlueColor, YES);
+            return;
+        }
+        if (existing != queue.active) {
             BOOL refreshed = RefreshMissingMedia(queue, existing, snapshot[@"files"]);
             if (refreshed && ![queue save]) {
                 Message(presenter, @"无法更新收藏任务", @"请检查本机可用空间。");
                 return;
             }
-            if ([existing[@"state"] isEqualToString:@"failed"]) {
-                for (NSMutableDictionary *file in existing[@"files"]) { [file removeObjectForKey:@"error"]; if (![file[@"done"] boolValue]) [file removeObjectsForKeys:@[@"selectedPlaylist", @"videoProgram", @"videoProgramHasAudio", @"probeFallback"]]; }
+            if ([state isEqualToString:@"failed"]) {
+                for (NSMutableDictionary *file in existing[@"files"]) {
+                    [file removeObjectForKey:@"error"];
+                    if (![file[@"done"] boolValue]) [file removeObjectsForKeys:@[@"selectedPlaylist", @"videoProgram", @"videoProgramHasAudio", @"probeFallback"]];
+                }
                 [queue resume:existing];
+                NFBShowArchiveToast(@"已重新加入云收藏队列", @"arrow.clockwise.circle.fill", UIColor.systemBlueColor, YES);
+                return;
+            }
+            if ([state isEqualToString:@"paused"]) {
+                [queue resume:existing];
+                NFBShowArchiveToast(@"已继续云收藏上传", @"play.circle.fill", UIColor.systemBlueColor, YES);
+                return;
             }
         }
         [queue run];
-        if (presenter.view.window && !presenter.presentedViewController) {
-            [presenter presentViewController:[[UINavigationController alloc] initWithRootViewController:ArchiveTaskList()] animated:YES completion:nil];
-        }
     };
     if (NFBDriveAuth.shared.account.length) enqueue();
     else [NFBDriveAuth.shared authorizeFrom:presenter completion:^(NSString *error) {

@@ -448,17 +448,43 @@ static id NFBResolveImmersiveStatus(UIViewController* vc) {
     return nil;
 }
 
+static NSString* NFBDriveActionTitle(NFBArchivePostState state, BOOL compact) {
+    switch (state) {
+        case NFBArchivePostStateComplete:
+            return compact ? @"已云收藏" : @"已云收藏（Google Drive）";
+        case NFBArchivePostStateQueued:
+            return compact ? @"云收藏中" : @"云收藏上传中（查看）";
+        case NFBArchivePostStatePaused:
+            return compact ? @"收藏已暂停" : @"云收藏已暂停（继续）";
+        case NFBArchivePostStateFailed:
+            return compact ? @"收藏失败" : @"云收藏失败（重试）";
+        case NFBArchivePostStateRemoving:
+            return compact ? @"删除未完成" : @"云收藏删除未完成";
+        case NFBArchivePostStateNone:
+        default:
+            return compact ? @"收藏到 Drive" : @"收藏到 Google Drive";
+    }
+}
+
+static NSString* NFBDriveActionIcon(NFBArchivePostState state) {
+    return state == NFBArchivePostStateNone ? @"bookmark_stroke" : @"bookmark";
+}
+
 static NSArray* NFBInjectDriveActionIfNeeded(NSArray* items, id targetStatus, UIViewController* presenter) {
     if (!targetStatus || !%c(TFNActionItem)) return items;
     for (id existing in items) {
         if ([existing respondsToSelector:@selector(title)]) {
             NSString* title = ((id (*)(id, SEL))objc_msgSend)(existing, @selector(title));
-            if ([title isKindOfClass:NSString.class] && [title containsString:@"Drive"]) return items;
+            if ([title isKindOfClass:NSString.class] &&
+                ([title containsString:@"Drive"] || [title containsString:@"云收藏"])) return items;
         }
     }
+    NFBArchivePostState state = NFBArchiveStateForStatus(targetStatus);
     __weak UIViewController* weakPresenter = presenter;
     TFNActionItem* archiveItem = [%c(TFNActionItem)
-        actionItemWithTitle:@"收藏到 Google Drive" imageName:@"bookmark_stroke" action:^{
+        actionItemWithTitle:NFBDriveActionTitle(state, NO)
+                  imageName:NFBDriveActionIcon(state)
+                     action:^{
             dispatch_async(dispatch_get_main_queue(), ^{
                 UIViewController* controller = weakPresenter;
                 if (!controller.viewIfLoaded.window) controller = topMostController();
@@ -496,9 +522,12 @@ static NSArray* NFBInjectDriveActionIfNeeded(NSArray* items, id targetStatus, UI
                       NFBResolveImmersiveStatus(topMostController());
     if (!targetStatus) return original;
 
+    NFBArchivePostState state = NFBArchiveStateForStatus(targetStatus);
     __weak UIViewController* presenter = self;
     TFNActionItem* archive = [%c(TFNActionItem)
-        actionItemWithTitle:@"收藏到 Drive" imageName:@"bookmark_stroke" action:^{
+        actionItemWithTitle:NFBDriveActionTitle(state, YES)
+                  imageName:NFBDriveActionIcon(state)
+                     action:^{
             dispatch_async(dispatch_get_main_queue(), ^{
                 UIViewController* controller = presenter;
                 if (!controller.viewIfLoaded.window) controller = topMostController();
@@ -567,9 +596,12 @@ static NSArray* NFBInjectDriveActionIfNeeded(NSArray* items, id targetStatus, UI
                        NFBResolveImmersiveStatus(self) ?:
                        NFBResolveImmersiveStatus(topMostController());
     if (archiveStatus && %c(TFNActionItem)) {
+        NFBArchivePostState state = NFBArchiveStateForStatus(archiveStatus);
         __weak UIViewController* presenter = self;
         TFNActionItem* archiveItem = [%c(TFNActionItem)
-            actionItemWithTitle:@"收藏到 Google Drive" imageName:@"bookmark_stroke" action:^{
+            actionItemWithTitle:NFBDriveActionTitle(state, NO)
+                      imageName:NFBDriveActionIcon(state)
+                         action:^{
                 dispatch_async(dispatch_get_main_queue(), ^{
                     UIViewController* controller = presenter;
                     if (!controller.viewIfLoaded.window) controller = topMostController();
@@ -620,6 +652,224 @@ static NSArray* NFBInjectDriveActionIfNeeded(NSArray* items, id targetStatus, UI
     NSUInteger insertIndex = newItems.count > 0 ? newItems.count - 1 : 0;
     [newItems insertObject:downloadItem atIndex:insertIndex];
     return newItems;
+}
+%end
+
+// MARK: - Live Cloud Archive UI Badges
+
+@interface NFBArchiveStatusBadgeView : UIView
+@property (nonatomic, strong) UIImageView* iconView;
+@property (nonatomic, strong) UILabel* label;
+@property (nonatomic) unsigned long long statusID;
+- (void)applyStatus:(id)status;
+@end
+
+static NSHashTable<NFBArchiveStatusBadgeView*>* NFBActiveArchiveBadges(void) {
+    static NSHashTable* badges;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        badges = [NSHashTable weakObjectsHashTable];
+        [NSNotificationCenter.defaultCenter addObserverForName:NFBDriveArchiveChangedNotification
+                                                        object:nil
+                                                         queue:NSOperationQueue.mainQueue
+                                                    usingBlock:^(NSNotification* note) {
+            for (NFBArchiveStatusBadgeView* badge in badges.allObjects) {
+                [badge refreshState];
+            }
+        }];
+    });
+    return badges;
+}
+
+@implementation NFBArchiveStatusBadgeView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.userInteractionEnabled = NO;
+        self.accessibilityElementsHidden = YES;
+        self.layer.cornerRadius = 10.0;
+        self.layer.borderWidth = 0.5;
+        self.hidden = YES;
+
+        _iconView = [[UIImageView alloc] init];
+        _iconView.contentMode = UIViewContentModeScaleAspectFit;
+        [self addSubview:_iconView];
+
+        _label = [[UILabel alloc] init];
+        _label.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
+        [self addSubview:_label];
+
+        [NFBActiveArchiveBadges() addObject:self];
+    }
+    return self;
+}
+
+- (void)refreshState {
+    NFBArchivePostState state = NFBArchiveStateForStatusID(self.statusID);
+    if (state == NFBArchivePostStateNone) {
+        self.hidden = YES;
+        return;
+    }
+
+    NSString* symbol = @"icloud";
+    NSString* text = @"";
+    UIColor* tint = UIColor.systemBlueColor;
+    switch (state) {
+        case NFBArchivePostStateComplete:
+            symbol = @"checkmark.icloud.fill";
+            text = @"已云收藏";
+            tint = UIColor.systemGreenColor;
+            break;
+        case NFBArchivePostStateQueued:
+            symbol = @"icloud.and.arrow.up";
+            text = @"云收藏中";
+            tint = UIColor.systemBlueColor;
+            break;
+        case NFBArchivePostStatePaused:
+            symbol = @"pause.circle.fill";
+            text = @"收藏已暂停";
+            tint = UIColor.systemOrangeColor;
+            break;
+        case NFBArchivePostStateFailed:
+            symbol = @"exclamationmark.icloud.fill";
+            text = @"收藏失败";
+            tint = UIColor.systemRedColor;
+            break;
+        case NFBArchivePostStateRemoving:
+            symbol = @"trash.circle";
+            text = @"删除未完成";
+            tint = UIColor.systemGrayColor;
+            break;
+        default:
+            self.hidden = YES;
+            return;
+    }
+
+    self.hidden = NO;
+    self.iconView.image = [UIImage systemImageNamed:symbol];
+    self.iconView.tintColor = tint;
+    self.label.text = text;
+    self.label.textColor = tint;
+    self.backgroundColor = [tint colorWithAlphaComponent:0.14];
+    self.layer.borderColor = [tint colorWithAlphaComponent:0.35].CGColor;
+
+    CGSize textSize = [text sizeWithAttributes:@{NSFontAttributeName: self.label.font}];
+    CGFloat width = ceil(textSize.width) + 28.0;
+    CGFloat height = 20.0;
+    self.bounds = CGRectMake(0, 0, width, height);
+    self.iconView.frame = CGRectMake(7.0, 3.5, 13.0, 13.0);
+    self.label.frame = CGRectMake(22.0, 0.0, width - 28.0, height);
+}
+
+- (void)applyStatus:(id)status {
+    id resolved = NFBResolveArchivableStatus(status);
+    unsigned long long sid = 0;
+    if ([resolved respondsToSelector:@selector(statusID)]) {
+        sid = ((unsigned long long (*)(id, SEL))objc_msgSend)(resolved, @selector(statusID));
+    }
+    if (sid != self.statusID) {
+        self.statusID = sid;
+    }
+    [self refreshState];
+}
+
+@end
+
+static const void* NFBStatusBadgeKey = &NFBStatusBadgeKey;
+
+static NFBArchiveStatusBadgeView* NFBStatusBadgeForView(UIView* host) {
+    NFBArchiveStatusBadgeView* badge = objc_getAssociatedObject(host, NFBStatusBadgeKey);
+    if (!badge) {
+        badge = [[NFBArchiveStatusBadgeView alloc] initWithFrame:CGRectZero];
+        [host addSubview:badge];
+        objc_setAssociatedObject(host, NFBStatusBadgeKey, badge, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return badge;
+}
+
+static id NFBStatusViewModelFromView(UIView* view) {
+    if ([view respondsToSelector:@selector(viewModel)]) {
+        id vm = ((id (*)(id, SEL))objc_msgSend)(view, @selector(viewModel));
+        if (vm) return vm;
+    }
+    if ([view respondsToSelector:@selector(visibleInlineActionsView)]) {
+        UIView* actions = ((id (*)(id, SEL))objc_msgSend)(view, @selector(visibleInlineActionsView));
+        if ([actions respondsToSelector:@selector(viewModel)]) {
+            id vm = ((id (*)(id, SEL))objc_msgSend)(actions, @selector(viewModel));
+            if (vm) return vm;
+        }
+    }
+    return nfb_objectIvar(view, "viewModel");
+}
+
+%hook T1StandardStatusView
+- (void)layoutSubviews {
+    %orig;
+    NFBArchiveStatusBadgeView* badge = NFBStatusBadgeForView(self);
+    [badge applyStatus:NFBStatusViewModelFromView(self)];
+    if (badge.hidden) return;
+    CGSize size = badge.bounds.size;
+    UIView* actions = [self respondsToSelector:@selector(visibleInlineActionsView)]
+        ? self.visibleInlineActionsView : nil;
+    CGFloat x = MAX(12.0, self.bounds.size.width - size.width - 14.0);
+    CGFloat y = (actions && !actions.hidden && actions.frame.origin.y > size.height + 6.0)
+        ? (actions.frame.origin.y - size.height - 4.0)
+        : 8.0;
+    if (actions == nil) x = MAX(12.0, self.bounds.size.width - size.width - 44.0);
+    badge.frame = CGRectMake(x, y, size.width, size.height);
+    [self bringSubviewToFront:badge];
+}
+%end
+
+%hook T1ConversationFocalStatusView
+- (void)layoutSubviews {
+    %orig;
+    NFBArchiveStatusBadgeView* badge = NFBStatusBadgeForView(self);
+    [badge applyStatus:NFBStatusViewModelFromView(self)];
+    if (badge.hidden) return;
+    CGSize size = badge.bounds.size;
+    CGFloat x = MAX(12.0, self.bounds.size.width - size.width - 14.0);
+    CGFloat y = MAX(8.0, self.bounds.size.height - size.height - 48.0);
+    badge.frame = CGRectMake(x, y, size.width, size.height);
+    [self bringSubviewToFront:badge];
+}
+%end
+
+%hook T1TweetDetailsFocalStatusView
+- (void)layoutSubviews {
+    %orig;
+    NFBArchiveStatusBadgeView* badge = NFBStatusBadgeForView(self);
+    [badge applyStatus:NFBStatusViewModelFromView(self)];
+    if (badge.hidden) return;
+    CGSize size = badge.bounds.size;
+    CGFloat x = MAX(12.0, self.bounds.size.width - size.width - 14.0);
+    CGFloat y = MAX(8.0, self.bounds.size.height - size.height - 48.0);
+    badge.frame = CGRectMake(x, y, size.width, size.height);
+    [self bringSubviewToFront:badge];
+}
+%end
+
+%hook T1ImmersiveViewController
+- (void)viewWillLayoutSubviews {
+    %orig;
+    NFBArchiveStatusBadgeView* badge = NFBStatusBadgeForView(self.view);
+    [badge applyStatus:NFBResolveImmersiveStatus(self)];
+    if (badge.hidden) return;
+    CGSize size = badge.bounds.size;
+    badge.frame = CGRectMake(16.0, self.view.safeAreaInsets.top + 54.0, size.width, size.height);
+    [self.view bringSubviewToFront:badge];
+}
+%end
+
+%hook T1ImmersiveViewControllerV2
+- (void)viewWillLayoutSubviews {
+    %orig;
+    NFBArchiveStatusBadgeView* badge = NFBStatusBadgeForView(self.view);
+    [badge applyStatus:NFBResolveImmersiveStatus(self)];
+    if (badge.hidden) return;
+    CGSize size = badge.bounds.size;
+    badge.frame = CGRectMake(16.0, self.view.safeAreaInsets.top + 54.0, size.width, size.height);
+    [self.view bringSubviewToFront:badge];
 }
 %end
 
