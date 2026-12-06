@@ -12,6 +12,15 @@
                      "versions":  [
                                       {
                                           "version":  "12.42.1",
+                                          "buildVersion":  "15",
+                                          "date":  "2026-12-06T09:09:00Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r15/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build15.ipa",
+                                          "size":  281759188,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "1. Media 标签页下展开原生「照片 | 视频」分段子标签，100% 还原官方原版照片和视频列表与翻页逻辑，彻底杜绝漏图漏视频；2. 为已云收藏/上传中/暂停/失败的帖子加入实时 UI 状态徽标（信息流、详情页、沉浸式滑视频），并补齐 Toast、触觉反馈、动态菜单文案、扫描中断确认、任务空状态与账号状态等全套交互提醒。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
                                           "buildVersion":  "13",
                                           "date":  "2026-12-05T22:02:54Z",
                                           "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r13/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build13.ipa",
