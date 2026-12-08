@@ -12,6 +12,15 @@
                      "versions":  [
                                       {
                                           "version":  "12.42.1",
+                                          "buildVersion":  "21",
+                                          "date":  "2026-12-08T11:22:00Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r21/NeoFreeBird-Twitter-sideloaded_7.4.0_12.42.1_build21.ipa",
+                                          "size":  281791472,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "修复 Build 20 进入已云收藏博主主页或打开云收藏历史/提示时因 BHTThemePrimaryColor(nil, ...) 触发 objc_setAssociatedObject 空指针解引用导致的闪退，并全面加固云收藏历史列表与关联对象的空值安全防护。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
                                           "buildVersion":  "20",
                                           "date":  "2026-12-08T10:00:00Z",
                                           "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r20/NeoFreeBird-Twitter-sideloaded_7.4.0_12.42.1_build20.ipa",
