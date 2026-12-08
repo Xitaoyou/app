@@ -7,9 +7,18 @@
                      "name":  "NeoFreeBird X",
                      "bundleIdentifier":  "com.atebits.Tweetie2",
                      "developerName":  "Xitaoyou / NeoFreeBird contributors",
-                     "localizedDescription":  "X 12.42.1 的 NeoFreeBird 侧载版，包含统一 Media 标签与 Google Drive 云收藏。Google Drive 集成当前限已获授权的测试账号。",
+                     "localizedDescription":  "基于 NeoFreeBird 7.4.0 原生上游构建的 X 12.42.1 侧载版，仅包含独立隔离的 Google Drive 云收藏与默认视频静音播放功能。",
                      "iconURL":  "https://raw.githubusercontent.com/Xitaoyou/app/271467c147f5d5bd83c7254fa82041b85d154ede/resources/x_icon_rounded.png",
                      "versions":  [
+                                      {
+                                          "version":  "12.42.1",
+                                          "buildVersion":  "20",
+                                          "date":  "2026-12-08T10:00:00Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r20/NeoFreeBird-Twitter-sideloaded_7.4.0_12.42.1_build20.ipa",
+                                          "size":  281791388,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "1. 底座彻底同步至 NeoFreeBird 7.4.0 原生上游最新代码（包含上游全部 100 项更新，彻底删除旧 fork 媒体合并代码，主页照片与视频 100% 回归官方原生）；2. 全新独立隔离模块 CloudArchive.x，完整保留 Google Drive 云收藏（单帖/全屏收藏、主页批量归档、分享按钮小云朵状态图标、无缝兼容已有云收藏数据与登录态）；3. 全新重写独立模块 VideoStartMuted.x（视频默认静音播放，滑切新视频自动静音，按音量加键立即取消静音）。"
+                                      },
                                       {
                                           "version":  "12.42.1",
                                           "buildVersion":  "19",
