@@ -5,7 +5,7 @@ on:
     inputs:
       sdk_version:
         description: "iOS SDK Version"
-        default: "26.5"
+        default: "16.5"
         required: true
         type: string
       target_version:
