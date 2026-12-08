@@ -5,7 +5,7 @@ on:
     inputs:
       sdk_version:
         description: "iOS SDK Version"
-        default: "16.5"
+        default: "26.5"
         required: true
         type: string
       target_version:
@@ -55,7 +55,7 @@ concurrency:
 jobs:
   build:
     name: Build Tweak
-    runs-on: macos-15-intel
+    runs-on: macos-latest
     permissions:
       contents: write
 
