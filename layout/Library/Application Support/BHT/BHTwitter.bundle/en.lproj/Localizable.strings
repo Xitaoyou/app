@@ -402,3 +402,5 @@
 "COMPOSITION_COMPLETE_SENDING_TWEET_TOAST_NOTIFICATION_MESSAGE" = "Your reply has been sent!";
 "DM_MESSAGE_ACTION_OPEN_GENERIC_TITLE" = "Open Tweet";
 "DISMISS_LABEL" = "Dismiss";
+"VIDEO_START_MUTED_TITLE" = "Start Videos Muted";
+"VIDEO_START_MUTED_DETAIL" = "Mute immersive videos when opening or swiping to a new video. Press Volume Up to unmute.";

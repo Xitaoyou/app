@@ -12,11 +12,6 @@ on:
         description: "Target iOS Version"
         default: "15.0"
         required: true
-      decrypted_ipa_url:
-        description: "Direct URL of an X IPA"
-        default: ""
-        required: true
-        type: string
       deploy_format:
         description: "Deployment format"
         default: sideloaded
@@ -34,7 +29,7 @@ on:
         type: boolean
       resource_pack_url:
         description: "Override app icons (.ZIP) (IPA builds only)"
-        default: "https://files.catbox.moe/p63f20.zip"
+        default: ""
         required: false
         type: string
       commit_id:
@@ -42,16 +37,16 @@ on:
         default: ""
         required: false
         type: string
-      upload_artifact:
-        description: "Upload IPA as artifact (Public)"
+      create_release:
+        description: "Create a draft release (private until published)"
         default: true
         required: false
         type: boolean
-      create_release:
-        description: "Create a draft release (Private)"
-        default: false
+      ipa_build_number:
+        description: "Optional numeric build number for a versioned SideStore IPA"
+        default: ""
         required: false
-        type: boolean
+        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -130,18 +125,61 @@ jobs:
           echo "version=${TWEAK_VERSION}" >> "$GITHUB_OUTPUT"
           echo "$TWEAK_NAME $TWEAK_VERSION"
 
+      - name: Validate private base IPA URL
+        if: inputs.deploy_format == 'sideloaded' || inputs.deploy_format == 'trollstore'
+        env:
+          IPA_URL: ${{ secrets.NFB_DECRYPTED_IPA_URL }}
+        run: |
+          if [ -z "$IPA_URL" ]; then
+            echo "::error::Set the repository secret NFB_DECRYPTED_IPA_URL to a private direct-download IPA URL."
+            exit 1
+          fi
+
       - name: Prepare X IPA
         if: inputs.deploy_format == 'sideloaded' || inputs.deploy_format == 'trollstore'
         id: x_version
         run: |
-          wget "$IPA_URL" --no-verbose -O main/packages/com.atebits.Tweetie2.ipa
-          unzip -q main/packages/com.atebits.Tweetie2.ipa -d main/tmp
-          X_VERSION=$(grep -A 1 '<key>CFBundleShortVersionString</key>' main/tmp/Payload/Twitter.app/Info.plist |
-            grep '<string>' | awk -F'[><]' '{print $3}')
+          IPA_PATH="main/packages/com.atebits.Tweetie2.ipa"
+          HTTP_META=$(curl --silent --show-error --location --fail --retry 2 \
+            --output "$IPA_PATH" --write-out "%{http_code} %{content_type}" "$IPA_URL") || {
+              CURL_STATUS=$?
+              echo "::error::IPA download failed (curl exit ${CURL_STATUS}; HTTP ${HTTP_META:-unknown})."
+              exit "$CURL_STATUS"
+          }
+          printf 'IPA download HTTP/content-type: %s; bytes: %s\n' "$HTTP_META" "$(wc -c < "$IPA_PATH" | tr -d ' ')"
+          if ! unzip -tq "$IPA_PATH" >/dev/null; then
+            echo "::error::Download response is not a valid ZIP/IPA."
+            exit 1
+          fi
+          unzip -q "$IPA_PATH" -d main/tmp
+          INFO_PLIST="main/tmp/Payload/Twitter.app/Info.plist"
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$INFO_PLIST")
+          X_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$INFO_PLIST")
+          if [ "$BUNDLE_ID" != "com.atebits.Tweetie2" ]; then
+            echo "::error::Expected bundle ID com.atebits.Tweetie2, got $BUNDLE_ID."
+            exit 1
+          fi
           echo "version=${X_VERSION}" >> "$GITHUB_OUTPUT"
           echo "$X_VERSION"
+          if [ -n "$NFB_DRIVE_IOS_CLIENT_ID" ]; then
+            python3 main/tools/configure-drive-oauth.py
+          fi
+          if [ -n "$IPA_BUILD_NUMBER" ]; then
+            if [[ ! "$IPA_BUILD_NUMBER" =~ ^[1-9][0-9]{0,3}$ ]]; then
+              echo "::error::IPA build number must be an integer from 1 to 9999."
+              exit 1
+            fi
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $IPA_BUILD_NUMBER" "$INFO_PLIST"
+            echo "build_suffix=_build${IPA_BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -n "$NFB_DRIVE_IOS_CLIENT_ID$IPA_BUILD_NUMBER" ]; then
+            (cd main/tmp && zip -q ../packages/com.atebits.Tweetie2.ipa Payload/Twitter.app/Info.plist)
+          fi
         env:
-          IPA_URL: ${{ inputs.decrypted_ipa_url }}
+          IPA_URL: ${{ secrets.NFB_DECRYPTED_IPA_URL }}
+          NFB_DRIVE_IOS_CLIENT_ID: ${{ vars.NFB_DRIVE_IOS_CLIENT_ID }}
+          NFB_DRIVE_IOS_BUNDLE_ID: ${{ vars.NFB_DRIVE_IOS_BUNDLE_ID }}
+          IPA_BUILD_NUMBER: ${{ inputs.ipa_build_number }}
 
       - name: Prepare Image Pack
         if: inputs.resource_pack_url != '' && (inputs.deploy_format == 'sideloaded' || inputs.deploy_format == 'trollstore')
@@ -185,7 +223,7 @@ jobs:
         if: inputs.deploy_format == 'sideloaded' || inputs.deploy_format == 'trollstore'
         run: |
           mv "main/packages/$(ls -t main/packages | head -n1)" \
-             "main/packages/${{ steps.tweak_info.outputs.name }}-${BRANDING}-${{ inputs.deploy_format }}_${{ steps.tweak_info.outputs.version }}_${{ steps.x_version.outputs.version }}.${IPA_EXT}"
+             "main/packages/${{ steps.tweak_info.outputs.name }}-${BRANDING}-${{ inputs.deploy_format }}_${{ steps.tweak_info.outputs.version }}_${{ steps.x_version.outputs.version }}${{ steps.x_version.outputs.build_suffix }}.${IPA_EXT}"
         env:
           IPA_EXT: ${{ inputs.deploy_format == 'trollstore' && 'tipa' || 'ipa' }}
           BRANDING: ${{ inputs.twitter_branding && 'Twitter' || 'X' }}
@@ -195,15 +233,6 @@ jobs:
         run: |
           echo "package=$(ls -t main/packages | head -n1)" >> "$GITHUB_OUTPUT"
 
-      - name: Upload Artifact
-        if: ${{ inputs.upload_artifact }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.tweak_info.outputs.name }}_${{ steps.tweak_info.outputs.version }}
-          path: ${{ github.workspace }}/main/packages/${{ steps.package_name.outputs.package }}
-          archive: false
-          if-no-files-found: error
-
       - name: Create Draft Release
         if: ${{ inputs.create_release }}
         id: create_release
@@ -211,7 +240,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tag_name: v${{ steps.tweak_info.outputs.version }}
-          name: v${{ steps.tweak_info.outputs.version }} - ${{ steps.tweak_info.outputs.name }}
+          tag_name: ${{ steps.x_version.outputs.build_suffix != '' && format('sidestore-x-{0}-r{1}', steps.x_version.outputs.version, inputs.ipa_build_number) || format('v{0}', steps.tweak_info.outputs.version) }}
+          target_commitish: ${{ inputs.commit_id || github.sha }}
+          name: ${{ steps.x_version.outputs.build_suffix != '' && format('NeoFreeBird X {0} · Build {1}', steps.x_version.outputs.version, inputs.ipa_build_number) || format('v{0} - {1}', steps.tweak_info.outputs.version, steps.tweak_info.outputs.name) }}
           files: main/packages/${{ steps.package_name.outputs.package }}
           draft: true

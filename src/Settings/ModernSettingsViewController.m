@@ -6,6 +6,7 @@
 //
 
 #import "Settings/ModernSettingsViewController.h"
+#import "Archive/NFBDriveArchive.h"
 #import "Core/BHTBundle.h"
 #import "Core/BHTManager.h"
 #import "Settings/ModernSettingsCells.h"
@@ -215,6 +216,12 @@
                 [[BHTBundle sharedBundle] localizedStringForKey:@"MODERN_SETTINGS_MEDIA_SUBTITLE"],
             @"icon": @"media_tab_stroke",
             @"action": @"showDownloadsSettings"
+        },
+        @{
+            @"title": @"云收藏",
+            @"subtitle": @"查看进度、继续或重试 Google Drive 收藏",
+            @"icon": @"bookmark_stroke",
+            @"action": @"showArchiveTasks"
         },
         @{
             @"title": [[BHTBundle sharedBundle] localizedStringForKey:@"MODERN_SETTINGS_PROFILES_TITLE"],
@@ -752,6 +759,10 @@
         [[ModernSettingsPageViewController alloc] initWithAccount:self.account
                                                           pageKey:@"media_downloads"];
     [self.navigationController pushViewController:vc animated:YES];
+}
+
+- (void)showArchiveTasks {
+    [self.navigationController pushViewController:NFBArchiveGallery() animated:YES];
 }
 
 - (void)showProfilesSettings {
