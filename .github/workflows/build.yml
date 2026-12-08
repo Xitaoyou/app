@@ -196,6 +196,12 @@ jobs:
             main/deps/ffmpeg-kit-next/build
           key: ${{ steps.ffmpeg-key.outputs.key }}
 
+      - name: Run ProfileMedia Engine Tests
+        run: |
+          cd ${{ github.workspace }}/main
+          clang -std=c11 -Wall -Wextra -Werror -O2 -Isrc -x c src/ProfileMedia/NFBProfileMediaEngine.m tests/test_profile_media_engine.c -o /tmp/test_profile_media_engine
+          /tmp/test_profile_media_engine
+
       - name: Build Package
         run: |
           cd ${{ github.workspace }}/main

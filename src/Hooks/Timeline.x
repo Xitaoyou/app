@@ -767,12 +767,7 @@ static id RemoveVideoCarouselEntries(id node, BOOL* removed) {
 - (void)setSections:(NSArray*)sections restoreScrollPosition:(BOOL)restoreScrollPosition {
     NSArray* mediaSections = BHProfileMediaNativeSections(self, sections);
     if (mediaSections) {
-        BHProfileMediaWillApplySections(self);
-        @try {
-            %orig(mediaSections, restoreScrollPosition);
-        } @finally {
-            BHProfileMediaDidApplySections(self);
-        }
+        %orig(mediaSections, restoreScrollPosition);
     } else {
         %orig(FilteredTimelineSections(self, sections), restoreScrollPosition);
     }
@@ -785,12 +780,7 @@ static id RemoveVideoCarouselEntries(id node, BOOL* removed) {
     NSArray* mediaSections = BHProfileMediaNativeSections(self, sections);
     if (mediaSections) {
         id mergedIdentifiers = BHProfileMediaReconfigureIdentifiers(mediaSections, identifiers);
-        BHProfileMediaWillApplySections(self);
-        @try {
-            %orig(mediaSections, mergedIdentifiers, animation, completion);
-        } @finally {
-            BHProfileMediaDidApplySections(self);
-        }
+        %orig(mediaSections, mergedIdentifiers, animation, completion);
     } else {
         %orig(FilteredTimelineSections(self, sections), identifiers, animation, completion);
     }
