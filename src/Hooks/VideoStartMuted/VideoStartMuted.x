@@ -72,6 +72,7 @@ static NSInteger NFBCurrentMediaIndex(UIViewController* controller) {
 @end
 
 static NFBImmersiveMuteController* NFBMuteControllerFor(UIViewController* controller) {
+    if (!controller) return nil;
     NFBImmersiveMuteController* tracker = objc_getAssociatedObject(controller, kNFBMuteControllerKey);
     if (!tracker) {
         tracker = [NFBImmersiveMuteController new];

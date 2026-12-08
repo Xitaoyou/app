@@ -2733,11 +2733,15 @@ typedef void (^GalleryPreviewReply)(NSString *fileID, UIImage *image);
     NSMutableDictionary *groups = [NSMutableDictionary dictionary];
     NSMutableArray *authors = [NSMutableArray array];
     NSArray *sorted = [NFBArchiveQueue.shared.jobs sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
-        return [b[@"post"] compare:a[@"post"] options:NSNumericSearch];
+        NSString *pa = [a[@"post"] isKindOfClass:NSString.class] ? a[@"post"] : @"";
+        NSString *pb = [b[@"post"] isKindOfClass:NSString.class] ? b[@"post"] : @"";
+        return [pb compare:pa options:NSNumericSearch];
     }];
     for (NSDictionary *job in sorted) {
+        if (![job isKindOfClass:NSDictionary.class]) continue;
         if (![job[@"account"] isEqualToString:account] || ![job[@"state"] isEqualToString:@"complete"]) continue;
-        NSString *author = job[@"author"];
+        NSString *author = [job[@"author"] isKindOfClass:NSString.class] ? job[@"author"] : @"";
+        if (!author.length) continue;
         if (self.authorID) {
             if ([author isEqualToString:self.authorID]) [posts addObject:job];
         } else if (!self.post) {
@@ -2745,7 +2749,9 @@ typedef void (^GalleryPreviewReply)(NSString *fileID, UIImage *image);
             if (!group) {
                 group = [NSMutableArray array];
                 groups[author] = group;
-                [authors addObject:@{@"id": author, @"name": job[@"folderName"], @"posts": group}];
+                NSString *folderName = [job[@"folderName"] isKindOfClass:NSString.class] && [job[@"folderName"] length]
+                    ? job[@"folderName"] : author;
+                [authors addObject:@{@"id": author, @"name": folderName, @"posts": group}];
             }
             [group addObject:job];
         }
@@ -2833,7 +2839,11 @@ typedef void (^GalleryPreviewReply)(NSString *fileID, UIImage *image);
         NSString *body = GalleryBody(job);
         content.text = body.length ? body : @"媒体帖";
         content.textProperties.numberOfLines = 0;
-        content.secondaryText = [@[job[@"folderName"], GalleryTimestamp(job)] componentsJoinedByString:@"\n"];
+        NSString *folder = [job[@"folderName"] isKindOfClass:NSString.class] ? job[@"folderName"] : @"";
+        NSString *ts = GalleryTimestamp(job) ?: @"";
+        content.secondaryText = folder.length && ts.length
+            ? [NSString stringWithFormat:@"%@\n%@", folder, ts]
+            : (folder.length ? folder : ts);
         if ([job[@"driveRemovalPending"] boolValue]) {
             content.secondaryText = [content.secondaryText stringByAppendingString:@"\nDrive 删除未完成，可再次选择「删除收藏」"];
         }
@@ -2984,6 +2994,24 @@ static UIWindow *NFBActiveArchiveWindow(void) {
     return nil;
 }
 
+static UIColor *NFBArchiveAccentColor(void) {
+    Class settingsCls = objc_getClass("TAEColorSettings");
+    if ([settingsCls respondsToSelector:@selector(sharedSettings)]) {
+        id settings = ((id (*)(id, SEL))objc_msgSend)(settingsCls, @selector(sharedSettings));
+        if ([settings respondsToSelector:@selector(currentColorPalette)]) {
+            id info = ((id (*)(id, SEL))objc_msgSend)(settings, @selector(currentColorPalette));
+            if ([info respondsToSelector:@selector(colorPalette)]) {
+                id palette = ((id (*)(id, SEL))objc_msgSend)(info, @selector(colorPalette));
+                if ([palette respondsToSelector:@selector(primaryColor)]) {
+                    id color = ((id (*)(id, SEL))objc_msgSend)(palette, @selector(primaryColor));
+                    if ([color isKindOfClass:UIColor.class]) return (UIColor *)color;
+                }
+            }
+        }
+    }
+    return UIColor.systemBlueColor;
+}
+
 void NFBShowArchiveToast(NSString *text, NSString *symbolName, UIColor *tintColor, BOOL openTasksOnTap) {
     if (!text.length) return;
     if (!NSThread.isMainThread) {
@@ -2999,7 +3027,7 @@ void NFBShowArchiveToast(NSString *text, NSString *symbolName, UIColor *tintColo
     UIView *previous = currentToast;
     if (previous) [previous removeFromSuperview];
 
-    UIColor *bannerColor = BHTThemePrimaryColor(nil, UIColor.systemBlueColor) ?: UIColor.systemBlueColor;
+    UIColor *bannerColor = NFBArchiveAccentColor();
     if (tintColor == UIColor.systemRedColor) {
         bannerColor = UIColor.systemRedColor;
     } else if (tintColor == UIColor.systemOrangeColor) {

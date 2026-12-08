@@ -330,6 +330,24 @@ static NSHashTable<NFBArchiveStatusBadgeView*>* NFBActiveArchiveBadges(void) {
     return self;
 }
 
+static UIColor* NFBResolveAccentColor(void) {
+    Class settingsCls = objc_getClass("TAEColorSettings");
+    if ([settingsCls respondsToSelector:@selector(sharedSettings)]) {
+        id settings = ((id (*)(id, SEL))objc_msgSend)(settingsCls, @selector(sharedSettings));
+        if ([settings respondsToSelector:@selector(currentColorPalette)]) {
+            id info = ((id (*)(id, SEL))objc_msgSend)(settings, @selector(currentColorPalette));
+            if ([info respondsToSelector:@selector(colorPalette)]) {
+                id palette = ((id (*)(id, SEL))objc_msgSend)(info, @selector(colorPalette));
+                if ([palette respondsToSelector:@selector(primaryColor)]) {
+                    id color = ((id (*)(id, SEL))objc_msgSend)(palette, @selector(primaryColor));
+                    if ([color isKindOfClass:[UIColor class]]) return (UIColor*)color;
+                }
+            }
+        }
+    }
+    return UIColor.systemBlueColor;
+}
+
 - (void)refreshState {
     NFBArchivePostState state = NFBArchiveStateForStatusID(self.statusID);
     if (state == NFBArchivePostStateNone) {
@@ -338,7 +356,7 @@ static NSHashTable<NFBArchiveStatusBadgeView*>* NFBActiveArchiveBadges(void) {
     }
 
     NSString* symbol = @"icloud";
-    UIColor* accent = BHTThemePrimaryColor(nil, UIColor.systemBlueColor) ?: UIColor.systemBlueColor;
+    UIColor* accent = NFBResolveAccentColor();
     UIColor* tint = accent;
     switch (state) {
         case NFBArchivePostStateComplete:
@@ -390,6 +408,7 @@ static NSHashTable<NFBArchiveStatusBadgeView*>* NFBActiveArchiveBadges(void) {
 static const void* NFBStatusBadgeKey = &NFBStatusBadgeKey;
 
 static NFBArchiveStatusBadgeView* NFBStatusBadgeForView(UIView* host) {
+    if (!host) return nil;
     NFBArchiveStatusBadgeView* badge = objc_getAssociatedObject(host, NFBStatusBadgeKey);
     if (!badge) {
         badge = [[NFBArchiveStatusBadgeView alloc] init];
