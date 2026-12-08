@@ -12,6 +12,15 @@
                      "versions":  [
                                       {
                                           "version":  "12.42.1",
+                                          "buildVersion":  "19",
+                                          "date":  "2026-12-08T08:41:00Z",
+                                          "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r19/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build19.ipa",
+                                          "size":  281773075,
+                                          "minOSVersion":  "15.0",
+                                          "localizedDescription":  "彻底推倒重写主页媒体系统：1. 全新独立纯 C11 严格不漏合并引擎 + 三控制器彻底解耦架构（展示层与照片/视频抓取层完全隔离，彻底修复 @lurker99os 等账号只显示视频/漏照片问题，绝不自动判死跳过，卡顿时提供点击重试）；2. 修复视频标签页无名称问题，合并项随系统语言显示「媒体 / Media」，官方「照片」「视频」100% 同步官方原版；3. 完整保留 Google Drive 批量归档与云收藏图标，并通过 14 组 CI 极端场景测试（含 5000 帖超大号、429 限流、置顶/转推、NSFW/私密账号）。"
+                                      },
+                                      {
+                                          "version":  "12.42.1",
                                           "buildVersion":  "18",
                                           "date":  "2026-12-06T13:47:00Z",
                                           "downloadURL":  "https://github.com/Xitaoyou/app/releases/download/sidestore-x-12.42.1-r18/NeoFreeBird-Twitter-sideloaded_7.3.1_12.42.1_build18.ipa",
